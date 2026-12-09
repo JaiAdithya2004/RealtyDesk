@@ -11,6 +11,7 @@ dependencies = [
     "alembic>=1.20.1",
     "anthropic>=2.18.0",
     "fastapi>=0.166.0",
+    "httpx>=0.29.0",
     "langfuse>=5.3.0",
     "langgraph>=1.3.0",
     "langgraph-checkpoint-postgres>=3.2.1",
@@ -35,6 +36,10 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+ui = [
+    "gradio>=6.33.0",
+    "streamlit>=1.68.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -54,3 +59,9 @@ ignore = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header"]
+
+[tool.uv]
+default-groups = ["dev", "ui"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/test_ui.py" = ["F811", "F401"]  # fixtures are imported from test_api

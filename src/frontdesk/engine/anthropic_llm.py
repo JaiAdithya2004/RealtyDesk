@@ -56,7 +56,7 @@ class AnthropicLLM:
                 messages=_prepare(messages),
                 output_format=schema,
             )
-        except anthropic.APIError as e:
+        except (anthropic.APIError, TypeError) as e:  # TypeError: no credential configured
             raise LLMError(f"{type(e).__name__}: {e}") from e
         except (ValidationError, ValueError) as e:
             raise LLMError(f"invalid structured output: {e}") from e
@@ -73,7 +73,7 @@ class AnthropicLLM:
                 messages=_prepare(messages),
                 output_config={"effort": "low"},
             )
-        except anthropic.APIError as e:
+        except (anthropic.APIError, TypeError) as e:  # TypeError: no credential configured
             raise LLMError(f"{type(e).__name__}: {e}") from e
         if resp.stop_reason in ("refusal", "max_tokens"):
             raise LLMError(f"no usable output (stop_reason={resp.stop_reason})")

@@ -90,6 +90,7 @@ def test_messages_are_cleaned_for_the_api():
         Stub(parse=NS(stop_reason="refusal", parsed_output=None)),
         Stub(parse=NS(stop_reason="max_tokens", parsed_output=None)),
         Stub(parse=ValueError("bad json")),
+        Stub(parse=TypeError("Could not resolve authentication method")),
     ],
 )
 def test_structured_failures_become_llm_error(stub):
@@ -114,6 +115,7 @@ def test_invalid_structured_output_becomes_llm_error():
     [
         Stub(create=anthropic.APIConnectionError(request=httpx.Request("POST", "https://x"))),
         Stub(create=NS(stop_reason="refusal", content=[])),
+        Stub(create=TypeError("Could not resolve authentication method")),
         Stub(create=NS(stop_reason="max_tokens", content=[NS(type="text", text="cut off")])),
         Stub(create=NS(stop_reason="end_turn", content=[NS(type="thinking", text="")])),
     ],

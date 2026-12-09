@@ -109,6 +109,9 @@ class Engine:
                 )
                 result = self._result(tid)
             h.update(output={"status": result.status, "flags": result.flags})
+            # Scores make turns filterable in Langfuse (e.g. every handoff or guard hit).
+            self.deps.tracer.score("handoff", 1.0 if result.status == "handoff" else 0.0)
+            self.deps.tracer.score("guard_flags", float(len(result.flags)))
             return result
 
     def _while_pending(self, tenant_id: str, tid: str, text: str) -> TurnResult:

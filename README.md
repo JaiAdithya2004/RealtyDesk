@@ -2,7 +2,7 @@
 
 A LangGraph agent that answers unit questions from tool data only, books site visits with human approval, and writes verified lead briefs. English and Hinglish. See [PLAN.md](PLAN.md) for the design and decisions.
 
-**Status:** Day 5 of 7. Done: data layer, tools, LangGraph engine with staff approval + Postgres checkpointer, guards, Claude adapter, verified lead briefs, FastAPI (auth, rate limits, staff approvals), optional Langfuse tracing. Next: Gradio + Streamlit UIs, eval set, demo.
+**Status:** Day 6 of 7. Done: data layer, tools, LangGraph engine with staff approval + Postgres checkpointer, guards, Claude adapter, verified lead briefs, FastAPI (auth, rate limits, staff approvals), Langfuse tracing, Gradio buyer chat and Streamlit staff console. Next: eval set, diagram, demo.
 
 ## Dev setup
 
@@ -72,9 +72,21 @@ docker compose --profile dev run --rm -p 8000:8000 app uvicorn --factory frontde
 - Two requests on the same conversation are serialised so the transcript cannot interleave.
 - Dev credentials (seed only): site key `dev-site-key-<tenant>`, staff token `dev-staff-token-<tenant>-staff_anita`.
 
+## UIs (thin clients of the API)
+
+```bash
+docker compose --profile dev up api chat staff     # API :8000, buyer chat :7860, staff console :8501
+```
+
+Neither UI imports the engine or the database; they only call the HTTP API through `frontdesk.ui.client`, so either can be replaced or hosted elsewhere. The real buyer page is the tenant's own website calling the same API.
+
+- **Buyer chat (Gradio, dev only):** new conversation id per page load, polls the outbox every 3 s so a staff approval appears without the buyer typing, shows a status note while waiting for approval or after a handoff, keeps your text if a send fails.
+- **Staff console (Streamlit):** sign in with a staff token. Tabs: approvals (auto-refresh, optional note, Approve/Reject), handoffs (resolve), leads (table, verified brief, visits, transcript), guard events. Dev tokens: `dev-staff-token-<tenant>-staff_anita`.
+- Without a Claude credential the chat fails closed: the buyer gets the handoff message and a human is notified.
+
 ## Tracing (Langfuse, optional)
 
-Set `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` (and `LANGFUSE_HOST` if not EU cloud) to turn it on; without keys tracing is a no-op. One trace per chat turn with a span per graph node and a generation per model call, grouped by conversation (`session_id` = thread id) and tagged by tenant. Phones and emails are masked in payloads; cards, UPI, Aadhaar and PAN are redacted before anything is traced. Tracing failures never affect a chat.
+Set `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` (and `LANGFUSE_HOST` if not EU cloud) to turn it on; without keys tracing is a no-op. One trace per chat turn with a span per graph node and a generation per model call, grouped by conversation (`session_id` = thread id) and tagged by tenant. Phones and emails are masked in payloads; cards, UPI, Aadhaar and PAN are redacted before anything is traced. Each turn also gets scores (`handoff`, `guard_flags`) so handoffs and guard hits can be filtered. Tracing failures never affect a chat. Verify your keys with `python scripts/smoke_langfuse.py`.
 
 ## Tests
 
