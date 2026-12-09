@@ -7,6 +7,7 @@ class AgentState(TypedDict, total=False):
     tenant_id: str
     thread_id: str
     user_text: str
+    sensitive: list[str]  # kinds of data redacted from the buyer's message
     # conversation (persists across turns)
     messages: Annotated[list[dict], operator.add]
     slots: dict
@@ -28,3 +29,7 @@ class AgentState(TypedDict, total=False):
     decision: dict | None
     status: str  # ok | awaiting_approval | handoff
     reply: str
+    reply_key: str | None  # fixed template to use for this turn's reply
+    draft_trusted: bool  # True for fixed templates (exempt from post checks)
+    llm_failed: bool
+    banned_claims: list[str]

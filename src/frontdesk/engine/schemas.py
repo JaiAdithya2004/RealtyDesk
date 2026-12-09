@@ -1,6 +1,7 @@
+import json
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Intent = Literal[
     "greeting",
@@ -35,13 +36,35 @@ class Understanding(BaseModel):
     intent: Intent
     lang: Literal["en", "hinglish", "hi-deva"] = "en"
     slots: Slots = Field(default_factory=Slots)
+    # True when the buyer asks to select or avoid homes/neighbourhoods by religion, caste,
+    # community, ethnicity or nationality. Second layer behind the deterministic guard.
+    steering_request: bool = False
 
 
 class ToolDecision(BaseModel):
+    """`args` travels as a JSON string: free-form objects are not allowed in strict
+    structured outputs. Code may still construct it with `args={...}`."""
+
     action: Literal["call", "finish"]
     tool: str | None = None
-    args: dict = Field(default_factory=dict)
+    args_json: str = "{}"
     reason: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_args(cls, v):
+        if isinstance(v, dict) and "args" in v:
+            v = dict(v)
+            v["args_json"] = json.dumps(v.pop("args"))
+        return v
+
+    @property
+    def args(self) -> dict:
+        try:
+            parsed = json.loads(self.args_json or "{}")
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
 
 
 class Critique(BaseModel):

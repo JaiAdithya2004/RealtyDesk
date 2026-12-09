@@ -1,10 +1,14 @@
 """The LangGraph brain.
 
 START -> pre_guards -> understand -> capture_lead -> router
-router -> tool_think <-> tool_act   (step-capped loop)   | compose | handoff
+router -> tool_think <-> tool_act   (step-capped loop)   | compose | handoff | post_guards
 tool_think -> submit_approval (if a visit was held) -> compose
 compose -> reflect -> (retry compose once | handoff) -> post_guards -> send
 send -> await_approval (interrupt) -> finalize_visit -> post_guards -> send -> END
+
+Every model failure (outage, refusal, invalid structure) fails CLOSED: the buyer
+gets a fixed handoff message and a human is notified; an unreviewed draft is
+never sent. Fixed templates are marked `draft_trusted` and skip post checks.
 
 The interrupt sits BEFORE confirm_visit. Side effects happen in earlier nodes
 (submit_approval) because a node that calls interrupt() re-runs from its top
@@ -22,12 +26,12 @@ from langgraph.types import interrupt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from frontdesk.db.models import Slot, Visit
-from frontdesk.engine import guards, templates
-from frontdesk.engine.llm import LLM, Msg
+from frontdesk.db.models import Slot, Tenant, Visit
+from frontdesk.engine import guards, prompts, templates
+from frontdesk.engine.llm import LLM, LLMError, Msg
 from frontdesk.engine.schemas import Critique, ToolDecision, Understanding
 from frontdesk.engine.state import AgentState
-from frontdesk.engine.store import add_message
+from frontdesk.engine.store import add_message, record_guard_event
 from frontdesk.tools import (
     LLM_TOOL_SPECS,
     call_tool,
@@ -40,6 +44,12 @@ from frontdesk.tools import (
 HISTORY_WINDOW = 12
 LEAD_SLOTS = ("name", "phone", "email", "budget_min_inr", "budget_max_inr", "bhk", "timeline")
 TOOL_INTENTS = {"search_units", "unit_question", "schedule_visit", "knowledge_question"}
+
+# Which violation maps to which handoff reason and fixed reply.
+_BLOCK_REPLY = {
+    "payment_solicitation": ("payment", "payment_refusal"),
+    "protected_steering": ("community_steering", "community_refusal"),
+}
 
 
 @dataclass
@@ -76,27 +86,60 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         s = deps.session_factory()
         return s, s.begin()
 
+    def event(state: AgentState, guard: str, stage: str, action: str, detail: dict | None = None):
+        s, tx = session()
+        with s, tx:
+            record_guard_event(
+                s, state["tenant_id"], state["thread_id"], guard, stage, action, detail
+            )
+
+    def raise_(state: AgentState, reason: str, summary: str) -> None:
+        s, tx = session()
+        with s, tx:
+            raise_handoff(
+                s, state["tenant_id"], state["thread_id"], reason, summary,
+                lead_id=state.get("lead_id"), now=deps.clock(),
+            )  # fmt: skip
+
     # ---------------------------------------------------------------- nodes
     def pre_guards(state: AgentState) -> dict:
         text = state["user_text"]
-        verdict = guards.pre_check(text)
+        verdict = guards.pre_check(text, state.get("sensitive") or [])
+        lang = state.get("lang") or guards.detect_lang_hint(text)
         s, tx = session()
         with s, tx:
             add_message(s, state["tenant_id"], state["thread_id"], "buyer", text)
+            banned = (
+                s.scalar(select(Tenant.banned_claims).where(Tenant.tenant_id == state["tenant_id"]))
+                or []
+            )
+            for flag in verdict.flags:
+                action = "flag"
+                if flag.startswith(("payment", "sensitive")):
+                    action = "handoff"
+                elif flag.startswith("protected"):
+                    action = "block"
+                record_guard_event(
+                    s, state["tenant_id"], state["thread_id"], flag.split(":")[0], "pre", action,
+                    {"flag": flag},
+                )  # fmt: skip
         return {
             "messages": [{"role": "user", "content": text}],
+            "lang": lang,
             "intent": "other",
             "guard_action": verdict.action,
             "guard_flags": verdict.flags,
             "handoff_reason": verdict.reason,
+            "reply_key": verdict.reply_key,
+            "draft_trusted": verdict.reply_key is not None,
+            "banned_claims": banned,
+            "llm_failed": False,
             "steps": 0,
             "last_decision": {},
             "tool_results": [],
             "critique": [],
             "retries": 0,
-            "draft": templates.render(verdict.reply_key, state.get("lang"))
-            if verdict.reply_key
-            else "",
+            "draft": templates.render(verdict.reply_key, lang) if verdict.reply_key else "",
             "visit_id": None,
             "approval": None,
             "decision": None,
@@ -105,13 +148,23 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         }
 
     def understand(state: AgentState) -> dict:
-        u = deps.llm.structured(
-            Understanding,
-            "Extract intent, language and slots from the buyer's latest message.",
-            _history(state),
-        )
+        try:
+            u = deps.llm.structured(Understanding, prompts.UNDERSTAND, _history(state))
+        except LLMError:
+            flags = state.get("guard_flags", []) + ["llm_error:understand"]
+            return {"llm_failed": True, "guard_flags": flags}
         merged = {**state.get("slots", {}), **u.slots.model_dump(exclude_none=True)}
-        return {"intent": u.intent, "lang": u.lang, "slots": merged}
+        out: dict = {"intent": u.intent, "lang": u.lang, "slots": merged}
+        if u.steering_request:  # second layer behind the deterministic guard
+            event(state, "protected_steering", "pre", "block", {"layer": "llm"})
+            out.update(
+                guard_action="reply",
+                reply_key="community_refusal",
+                draft_trusted=True,
+                draft=templates.render("community_refusal", u.lang),
+                guard_flags=state.get("guard_flags", []) + ["protected_steering"],
+            )
+        return out
 
     def capture_lead(state: AgentState) -> dict:
         slots = state.get("slots", {})
@@ -144,13 +197,18 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
                 "last_decision": {"action": "finish", "reason": "step cap"},
                 "guard_flags": flags,
             }
-        specs = [s.schema() for s in LLM_TOOL_SPECS.values()]
-        d = deps.llm.structured(
-            ToolDecision,
-            "Decide the next tool call or finish. Tools: " + json.dumps(specs),
-            [*_history(state), _context(state)],
-        )
-        return {"last_decision": d.model_dump()}
+        specs = json.dumps([s.schema() for s in LLM_TOOL_SPECS.values()])
+        try:
+            d = deps.llm.structured(
+                ToolDecision, prompts.tool_system(specs), [*_history(state), _context(state)]
+            )
+        except LLMError:
+            flags = state.get("guard_flags", []) + ["llm_error:tool_think"]
+            return {
+                "last_decision": {"action": "finish", "reason": "llm error"},
+                "guard_flags": flags,
+            }
+        return {"last_decision": {**d.model_dump(), "args": d.args}}
 
     def tool_act(state: AgentState) -> dict:
         d = state["last_decision"]
@@ -177,6 +235,9 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
             out["guard_flags"] = state.get("guard_flags", []) + [
                 f"injected_arg_dropped:{','.join(dropped)}"
             ]
+            event(
+                state, "injected_arg", "tool", "flag", {"tool": d.get("tool"), "dropped": dropped}
+            )
         if res.ok and d.get("tool") == "save_lead":
             out["lead_id"] = res.data.lead_id
         if res.ok and d.get("tool") == "hold_visit":
@@ -204,63 +265,95 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         }
 
     def compose(state: AgentState) -> dict:
-        draft = deps.llm.text(
-            "Write the reply in the buyer's language. Use only facts present in CONTEXT.",
-            [*_history(state), _context(state, critique=state.get("critique", []))],
-        )
-        return {"draft": draft}
+        try:
+            draft = deps.llm.text(
+                prompts.COMPOSE,
+                [*_history(state), _context(state, critique=state.get("critique", []))],
+            )
+        except LLMError:
+            flags = state.get("guard_flags", []) + ["llm_error:compose"]
+            return {"llm_failed": True, "guard_flags": flags}
+        return {"draft": draft, "draft_trusted": False}
+
+    def after_compose(state: AgentState) -> str:
+        return "handoff" if state.get("llm_failed") else "reflect"
 
     def reflect(state: AgentState) -> dict:
-        c = deps.llm.structured(
-            Critique,
-            "Check the DRAFT against the tool results: every number and claim must be supported.",
-            [_context(state, draft=state["draft"])],
-        )
+        try:
+            c = deps.llm.structured(
+                Critique, prompts.REFLECT, [_context(state, draft=state["draft"])]
+            )
+        except LLMError:  # fail closed: an unreviewed draft is never sent
+            flags = state.get("guard_flags", []) + ["llm_error:reflect"]
+            return {"llm_failed": True, "guard_flags": flags}
         return {
             "critique": [] if c.ok else c.issues,
             "retries": state.get("retries", 0) + (0 if c.ok else 1),
         }
 
     def after_reflect(state: AgentState) -> str:
+        if state.get("llm_failed"):
+            return "handoff"
         if not state.get("critique"):
             return "post_guards"
         return "compose" if state["retries"] <= deps.max_reflect_retries else "handoff"
 
     def handoff(state: AgentState) -> dict:
-        reason = state.get("handoff_reason") or (
-            "guard_failure" if state.get("critique") else "user_request"
-        )
-        s, tx = session()
-        with s, tx:
-            raise_handoff(
-                s,
-                state["tenant_id"],
-                state["thread_id"],
-                reason,
-                f"intent={state.get('intent')}; flags={state.get('guard_flags')}",
-                lead_id=state.get("lead_id"),
-                now=deps.clock(),
+        if state.get("llm_failed"):
+            reason = "guard_failure"
+        else:
+            reason = state.get("handoff_reason") or (
+                "guard_failure" if state.get("critique") else "user_request"
             )
-        return {"draft": templates.render("handoff", state.get("lang")), "status": "handoff"}
-
-    def post_guards(state: AgentState) -> dict:
-        violations = guards.post_check(state["draft"], state.get("tool_results", []))
-        if not violations:
-            return {}
+        raise_(state, reason, f"intent={state.get('intent')}; flags={state.get('guard_flags')}")
+        key = state.get("reply_key") or "handoff"
         return {
-            "guard_flags": state.get("guard_flags", []) + violations,
-            "handoff_reason": "guard_failure",
-            "draft": templates.render("handoff", state.get("lang")),
+            "draft": templates.render(key, state.get("lang")),
+            "draft_trusted": True,
             "status": "handoff",
         }
 
+    def post_guards(state: AgentState) -> dict:
+        if state.get("draft_trusted"):
+            return {}
+        user_texts = [m["content"] for m in state.get("messages", []) if m["role"] == "user"]
+        violations = guards.post_check(
+            state["draft"],
+            state.get("tool_results", []),
+            slots=state.get("slots"),
+            user_texts=user_texts,
+            banned_claims=state.get("banned_claims"),
+            approval=state.get("approval"),
+        )
+        if not violations:
+            return {}
+        s, tx = session()
+        with s, tx:
+            for v in violations:
+                record_guard_event(
+                    s, state["tenant_id"], state["thread_id"], v.name, "post",
+                    "block" if v.action == "block" else "rewrite", {"detail": v.detail},
+                )  # fmt: skip
+        flags = state.get("guard_flags", []) + [v.name for v in violations]
+        blocks = [v for v in violations if v.action == "block"]
+        if blocks:
+            reason, key = _BLOCK_REPLY.get(blocks[0].name, ("guard_failure", "verify_fallback"))
+            raise_(state, reason, "blocked: " + ", ".join(v.name for v in blocks))
+            return {
+                "guard_flags": flags,
+                "handoff_reason": reason,
+                "draft": templates.render(key, state.get("lang")),
+                "draft_trusted": True,
+                "status": "handoff",
+            }
+        note = next(v for v in violations if v.name == "stale_not_hedged")
+        hedge = templates.render(
+            "stale_note", state.get("lang"), as_of=templates.stale_date(note.detail)
+        )
+        return {"guard_flags": flags, "draft": f"{state['draft'].rstrip()}\n\n{hedge}"}
+
     def send(state: AgentState) -> dict:
         reply = state["draft"]
-        if state.get("approval") == "pending" and state.get("status") == "awaiting_approval":
-            # First message of an approval flow: tell the buyer it is pending.
-            reply = reply or templates.render(
-                "pending", state.get("lang"), when=templates.when(None)
-            )
         s, tx = session()
         with s, tx:
             add_message(
@@ -324,6 +417,7 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         return {
             "approval": "decided",
             "status": "ok",
+            "draft_trusted": True,
             "draft": templates.render(key, lang, when=templates.when(slot_start)),
         }
 
@@ -336,6 +430,10 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         )
 
     def route(state: AgentState) -> str:
+        if state.get("llm_failed"):
+            return "handoff"
+        if state.get("guard_action") == "reply":  # e.g. steering refusal: fixed reply, no tools
+            return "post_guards"
         intent = state.get("intent")
         if intent == "handoff_request":
             return "handoff"
@@ -354,11 +452,13 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
     g.add_edge(START, "pre_guards")
     g.add_conditional_edges("pre_guards", after_pre, ["understand", "handoff", "post_guards"])
     g.add_edge("understand", "capture_lead")
-    g.add_conditional_edges("capture_lead", route, ["tool_think", "compose", "handoff"])
+    g.add_conditional_edges(
+        "capture_lead", route, ["tool_think", "compose", "handoff", "post_guards"]
+    )
     g.add_conditional_edges("tool_think", after_think, ["tool_act", "submit_approval", "compose"])
     g.add_edge("tool_act", "tool_think")
     g.add_edge("submit_approval", "compose")
-    g.add_edge("compose", "reflect")
+    g.add_conditional_edges("compose", after_compose, ["reflect", "handoff"])
     g.add_conditional_edges("reflect", after_reflect, ["post_guards", "compose", "handoff"])
     g.add_edge("handoff", "post_guards")
     g.add_edge("post_guards", "send")

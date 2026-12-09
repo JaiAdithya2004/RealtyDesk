@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     database_url: str = ""
     test_database_url: str = "postgresql://postgres:postgres@localhost:54329/frontdesk_test"
     default_tenant: str = "demo_builder"
+    # LLM: leave the key empty to use `ant auth login` credentials or ANTHROPIC_API_KEY from the environment.
+    anthropic_api_key: str = ""
+    llm_model_fast: str = "claude-haiku-5-5"  # understand / tool planning / reflect
+    llm_model_strong: str = "claude-sonnet-5-5"  # buyer-facing text
 
     @property
     def sqlalchemy_url(self) -> str:

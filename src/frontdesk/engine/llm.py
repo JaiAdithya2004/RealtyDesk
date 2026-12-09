@@ -8,6 +8,10 @@ from typing import Any, Protocol, TypedDict
 from pydantic import BaseModel
 
 
+class LLMError(Exception):
+    """The model call failed or returned unusable output (refusal, invalid structure, outage)."""
+
+
 class Msg(TypedDict):
     role: str  # "user" | "assistant"
     content: str

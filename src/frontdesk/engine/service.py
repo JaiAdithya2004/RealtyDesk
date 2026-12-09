@@ -80,14 +80,18 @@ class Engine:
         if self.pending_interrupt(tid) is not None:
             return self._while_pending(tenant_id, tid, text)
 
+        # Card/UPI/Aadhaar/PAN never reach storage, the checkpoint, or a model.
+        clean, sensitive = guards.redact(text)
         self.graph.invoke(
-            {"tenant_id": tenant_id, "thread_id": tid, "user_text": text}, self._cfg(tid)
+            {"tenant_id": tenant_id, "thread_id": tid, "user_text": clean, "sensitive": sensitive},
+            self._cfg(tid),
         )
         return self._result(tid)
 
     def _while_pending(self, tenant_id: str, tid: str, text: str) -> TurnResult:
         lang = self.graph.get_state(self._cfg(tid)).values.get("lang")
-        verdict = guards.pre_check(text)
+        text, sensitive = guards.redact(text)
+        verdict = guards.pre_check(text, sensitive)
         reply = templates.render("still_pending", lang)
         with self.deps.session_factory() as s, s.begin():
             add_message(s, tenant_id, tid, "buyer", text)

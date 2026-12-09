@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 
-from frontdesk.db.models import Message
+from frontdesk.db.models import GuardEvent, Message
 
 
 def add_message(
@@ -23,3 +23,24 @@ def add_message(
     db.add(m)
     db.flush()
     return m.id
+
+
+def record_guard_event(
+    db: Session,
+    tenant_id: str,
+    thread_id: str,
+    guard: str,
+    stage: str,
+    action: str,
+    detail: dict | None = None,
+) -> None:
+    db.add(
+        GuardEvent(
+            tenant_id=tenant_id,
+            thread_id=thread_id,
+            guard=guard,
+            stage=stage,
+            action=action,
+            detail=detail or {},
+        )
+    )
