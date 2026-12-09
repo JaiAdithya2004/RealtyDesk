@@ -32,14 +32,14 @@ def detect_lang_hint(text: str) -> str:
 
 
 # ------------------------------------------------------------------ redaction
-_AADHAAR = re.compile(r"(?<!\d)[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?![ -]?\d)")
+# The lookbehinds also reject a run that is the tail of a longer grouped number
+# ("1234 5678 9012 3456" is not an Aadhaar number just because its last 12 digits fit).
+_AADHAAR = re.compile(r"(?<!\d)(?<!\d[ -])[2-9]\d{3}[ -]\d{4}[ -]\d{4}(?![ -]?\d)")
 _PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
 _IFSC = re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")
-_UPI = re.compile(
-    r"\b[\w.\-]{2,}@(?:ok(?:sbi|hdfcbank|icici|axis)|ybl|ibl|axl|paytm|upi|apl|sbi|hdfcbank|icici|"
-    r"axisbank|pnb|barodampay|fbl|kotak|yesbank|idfcbank|[a-z]{2,10}bank)\b",
-    re.I,
-)
+# Any "name@handle" whose handle has no dot is a UPI id, not an email (emails have a domain
+# like gmail.com). A fixed list of banks would leak every handle it doesn't know.
+_UPI = re.compile(r"\b[\w.\-]{2,}@[a-z][a-z0-9]{1,19}\b(?!\.[a-z0-9])", re.I)
 _ACCOUNT = re.compile(r"(?i)\b(?:account|a/c|acc)\s*(?:no\.?|number|#)?\s*[:\-]?\s*\d{9,18}\b")
 _CARD = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
 
@@ -219,7 +219,10 @@ _RERA_CLAIM = re.compile(
     r"rera\s*(?:approved|registered)\s*hai",
     re.I,
 )
-_RERA_ID = re.compile(r"\b(?:[A-Z0-9]+[-/])*[A-Z0-9]*RERA[-/A-Z0-9]*\b|\bP\d{11}\b", re.I)
+# A registration NUMBER must contain a digit; the bare word "RERA" is not an id.
+_RERA_ID = re.compile(
+    r"\b(?=[A-Z0-9/-]*\d)(?:[A-Z0-9]+[-/])*[A-Z0-9]*RERA[-/A-Z0-9]*\b|\bP\d{11}\b", re.I
+)
 _RETURNS = re.compile(
     r"guarantee[sd]?\s+(?:\w+\s+)?(?:returns?|profits?|appreciation|rental)|assured\s+(?:returns?|rental|profits?)|"
     r"(?:will|would)\s+(?:double|triple)|(?:\d+(?:\.\d+)?\s*%)\s*(?:returns?|roi|appreciation|growth|annual|p\.?a\.?)|"

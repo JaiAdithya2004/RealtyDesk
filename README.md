@@ -88,6 +88,18 @@ Neither UI imports the engine or the database; they only call the HTTP API throu
 
 Set `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` (and `LANGFUSE_HOST` if not EU cloud) to turn it on; without keys tracing is a no-op. One trace per chat turn with a span per graph node and a generation per model call, grouped by conversation (`session_id` = thread id) and tagged by tenant. Phones and emails are masked in payloads; cards, UPI, Aadhaar and PAN are redacted before anything is traced. Each turn also gets scores (`handoff`, `guard_flags`) so handoffs and guard hits can be filtered. Tracing failures never affect a chat. Verify your keys with `python scripts/smoke_langfuse.py`.
 
+## Evaluation set
+
+`eval/golden.jsonl` holds 63 labelled cases (about 40% Hinglish/Devanagari) for the deterministic safety layer: buyer messages (redaction + payment / steering / injection checks) and model drafts (invented prices, RERA claims and ids, return promises, payment solicitation, steering statements, unconfirmed visits, banned claims, stale data). A third of the cases are **benign** (payment *plans*, home-loan questions, "we are a Sikh family", a temple nearby, emails) so false positives are measured, not just catches.
+
+```bash
+docker compose --profile dev run --rm app python -m frontdesk.evals   # scorecard -> eval/report.md
+```
+
+It also runs under pytest as a regression gate. Building it found and fixed four real guard defects: UPI ids with an unlisted handle were not redacted, a 16-digit reference was mistaken for an Aadhaar number, and any mention of the word "RERA" was treated as an invented RERA id.
+
+This scores the guards only. Model behaviour (tool choice, tone, Hinglish quality) needs a live run once a Claude credential is set.
+
 ## Tests
 
 ```bash
