@@ -1,0 +1,32 @@
+# Dev/test environment. Python runs in a Linux container (Windows Application
+# Control blocks some compiled wheels on the host). The real database is
+# Supabase; `testdb` is a throwaway local Postgres for migrations and tests.
+services:
+  testdb:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: frontdesk_test
+    ports:
+      - "54329:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d frontdesk_test"]
+      interval: 2s
+      retries: 20
+
+  app:
+    build: .
+    working_dir: /app
+    volumes:
+      - .:/app
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@testdb:5432/frontdesk_test
+    depends_on:
+      testdb:
+        condition: service_healthy
+    profiles: ["dev"]
