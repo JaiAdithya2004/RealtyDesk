@@ -1,0 +1,167 @@
+"""Tool registry: the single description of what the LLM may call.
+
+Each spec has an argument model containing ONLY what the model may choose.
+`tenant_id`, the DB session, the clock, `thread_id` and `lead_id` are injected
+by the engine and can never be set by the model, so a prompt-injected model
+cannot reach another tenant's data or act on another lead. The same specs will
+back the MCP server (tool discovery = `args_model.model_json_schema()`).
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy.orm import Session
+
+from frontdesk.tools._common import ToolResult, failure
+from frontdesk.tools.leads import raise_handoff, save_lead
+from frontdesk.tools.units import get_unit_fact, search_units
+from frontdesk.tools.visits import find_slots, hold_visit
+
+
+class _Args(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SearchUnitsArgs(_Args):
+    city: str | None = None
+    locality: str | None = None
+    project_name: str | None = None
+    bhk: int | None = Field(None, ge=1, le=6)
+    min_price_inr: int | None = Field(None, gt=0)
+    max_price_inr: int | None = Field(None, gt=0)
+    limit: int = Field(5, ge=1, le=10)
+
+
+class GetUnitFactArgs(_Args):
+    unit_id: int
+    field: str
+
+
+class FindSlotsArgs(_Args):
+    project_id: int | None = None
+    project_name: str | None = None
+    from_date: date | None = None
+    days: int = Field(7, ge=1, le=30)
+    limit: int = Field(6, ge=1, le=12)
+
+
+class HoldVisitArgs(_Args):
+    slot_id: int
+    unit_id: int | None = None
+
+
+class SaveLeadArgs(_Args):
+    name: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    lang: str | None = None
+    budget_min_inr: int | None = None
+    budget_max_inr: int | None = None
+    bhk: int | None = None
+    locality_pref: str | None = None
+    timeline: str | None = None
+
+
+class RaiseHandoffArgs(_Args):
+    reason: str
+    summary: str | None = None
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    args_model: type[BaseModel]
+    fn: Callable[..., ToolResult]
+    ctx_params: tuple[str, ...] = ()  # engine-injected keys (thread_id, lead_id)
+
+    def schema(self) -> dict:
+        return {
+            "name": self.name,
+            "description": self.description,
+            "input_schema": self.args_model.model_json_schema(),
+        }
+
+
+LLM_TOOL_SPECS: dict[str, ToolSpec] = {
+    s.name: s
+    for s in (
+        ToolSpec(
+            "search_units",
+            "Search available units by city, locality, project, BHK and budget (INR).",
+            SearchUnitsArgs,
+            search_units,
+        ),
+        ToolSpec(
+            "get_unit_fact",
+            "Get one fact (price_inr, status, carpet_sqft, floor, facing, rera_id, "
+            "possession_date, ...) about a unit, with its as-of time.",
+            GetUnitFactArgs,
+            get_unit_fact,
+        ),
+        ToolSpec(
+            "find_slots",
+            "List free site-visit slots for a project.",
+            FindSlotsArgs,
+            find_slots,
+        ),
+        ToolSpec(
+            "hold_visit",
+            "Tentatively hold a visit slot for the current lead. Staff must still approve.",
+            HoldVisitArgs,
+            hold_visit,
+            ctx_params=("lead_id",),
+        ),
+        ToolSpec(
+            "save_lead",
+            "Save the buyer's contact details and requirements.",
+            SaveLeadArgs,
+            save_lead,
+            ctx_params=("thread_id",),
+        ),
+        ToolSpec(
+            "raise_handoff",
+            "Escalate to a human team member.",
+            RaiseHandoffArgs,
+            raise_handoff,
+            ctx_params=("thread_id", "lead_id"),
+        ),
+    )
+}
+
+
+def call_tool(
+    name: str,
+    raw_args: dict[str, Any],
+    *,
+    db: Session,
+    tenant_id: str,
+    now: datetime,
+    ctx: dict[str, Any],
+) -> tuple[ToolResult, list[str]]:
+    """Validate model-supplied args, inject trusted context, run the tool.
+
+    Returns (result, dropped) where `dropped` lists model-supplied args that
+    tried to set an injected parameter (a prompt-injection signal)."""
+    spec = LLM_TOOL_SPECS.get(name)
+    if spec is None:
+        return failure("unknown_tool", f"No such tool: {name!r}"), []
+
+    protected = {"tenant_id", "db", "now", "thread_id", "lead_id"}
+    dropped = sorted(protected & set(raw_args))
+    clean = {k: v for k, v in raw_args.items() if k not in protected}
+    try:
+        args = spec.args_model(**clean)
+    except ValidationError as e:
+        return failure("invalid_arguments", str(e.errors(include_url=False)[:3])), dropped
+
+    injected = {k: ctx.get(k) for k in spec.ctx_params}
+    if "lead_id" in injected and injected["lead_id"] is None and name == "hold_visit":
+        return failure("lead_required", "Collect the buyer's name and phone first"), dropped
+    result = spec.fn(
+        db=db, tenant_id=tenant_id, now=now, **injected, **args.model_dump(exclude_none=True)
+    )
+    return result, dropped

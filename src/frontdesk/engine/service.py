@@ -1,0 +1,121 @@
+"""Engine service: the one seam both UIs and the API call.
+
+    handle_message(tenant, conv_id, text) -> TurnResult   (buyer chat)
+    resume_approval(tenant, thread_id, approved, staff_id) -> TurnResult   (staff)
+
+A conversation = one LangGraph thread, id "<tenant>:<conv_id>". When the graph
+is paused for staff approval, new buyer messages do NOT restart the graph (that
+would orphan the pending approval); they get a fixed status reply instead.
+"""
+
+import re
+from dataclasses import dataclass, field
+
+from langgraph.types import Command
+from sqlalchemy import select
+
+from frontdesk.db.models import Tenant
+from frontdesk.engine import guards, templates
+from frontdesk.engine.graph import Deps, build_graph
+from frontdesk.engine.store import add_message
+
+_CONV_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+@dataclass
+class TurnResult:
+    thread_id: str
+    reply: str
+    status: str  # ok | awaiting_approval | handoff
+    lang: str | None = None
+    flags: list[str] = field(default_factory=list)
+
+
+class Engine:
+    def __init__(self, deps: Deps, checkpointer):
+        self.deps = deps
+        self.graph = build_graph(deps, checkpointer)
+
+    # ------------------------------------------------------------ helpers
+    @staticmethod
+    def thread_id(tenant_id: str, conv_id: str) -> str:
+        if not _CONV_ID.match(conv_id):
+            raise ValueError("conv_id must be 1-64 chars of letters, digits, '_' or '-'")
+        return f"{tenant_id}:{conv_id}"
+
+    @staticmethod
+    def _cfg(thread_id: str) -> dict:
+        return {"configurable": {"thread_id": thread_id}}
+
+    def _require_tenant(self, tenant_id: str) -> None:
+        with self.deps.session_factory() as s:
+            if s.scalar(select(Tenant.tenant_id).where(Tenant.tenant_id == tenant_id)) is None:
+                raise ValueError(f"unknown tenant {tenant_id!r}")
+
+    def pending_interrupt(self, thread_id: str) -> dict | None:
+        snap = self.graph.get_state(self._cfg(thread_id))
+        for task in snap.tasks:
+            for itr in task.interrupts:
+                return itr.value
+        return None
+
+    def _result(self, thread_id: str) -> TurnResult:
+        v = self.graph.get_state(self._cfg(thread_id)).values
+        return TurnResult(
+            thread_id,
+            v.get("reply", ""),
+            v.get("status", "ok"),
+            v.get("lang"),
+            v.get("guard_flags", []),
+        )
+
+    # ------------------------------------------------------------ buyer
+    def handle_message(self, tenant_id: str, conv_id: str, text: str) -> TurnResult:
+        self._require_tenant(tenant_id)
+        tid = self.thread_id(tenant_id, conv_id)
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("empty message")
+
+        if self.pending_interrupt(tid) is not None:
+            return self._while_pending(tenant_id, tid, text)
+
+        self.graph.invoke(
+            {"tenant_id": tenant_id, "thread_id": tid, "user_text": text}, self._cfg(tid)
+        )
+        return self._result(tid)
+
+    def _while_pending(self, tenant_id: str, tid: str, text: str) -> TurnResult:
+        lang = self.graph.get_state(self._cfg(tid)).values.get("lang")
+        verdict = guards.pre_check(text)
+        reply = templates.render("still_pending", lang)
+        with self.deps.session_factory() as s, s.begin():
+            add_message(s, tenant_id, tid, "buyer", text)
+            add_message(
+                s,
+                tenant_id,
+                tid,
+                "agent",
+                reply,
+                lang,
+                {"status": "awaiting_approval", "flags": verdict.flags},
+            )
+        return TurnResult(tid, reply, "awaiting_approval", lang, verdict.flags)
+
+    # ------------------------------------------------------------ staff
+    def resume_approval(
+        self,
+        tenant_id: str,
+        thread_id: str,
+        *,
+        approved: bool,
+        staff_id: str,
+        note: str | None = None,
+    ) -> TurnResult:
+        if not thread_id.startswith(f"{tenant_id}:"):
+            raise PermissionError("thread does not belong to this tenant")
+        if self.pending_interrupt(thread_id) is None:
+            raise LookupError("no approval is pending on this thread")
+        decision = {"approved": approved, "staff_id": staff_id, "note": note}
+        self.graph.invoke(Command(resume=decision), self._cfg(thread_id))
+        return self._result(thread_id)

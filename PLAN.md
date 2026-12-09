@@ -96,3 +96,17 @@ Stretch: score_lead, pgvector, RLS tenant isolation, Node landing-page widget, d
 - [ ] Supabase project (steps in chat)
 - [ ] Langfuse Cloud account (day 5)
 - [ ] Landing page: user builds later; engine API contract above is the integration point
+
+## 10. Scope additions (approved)
+
+Core week (Days 3-7) is unchanged. Additions are phased after it. Security tests are written alongside each feature, not at the end.
+
+| Phase | Addition | Key decisions |
+|---|---|---|
+| A (now) | **Security and reliability suite** | Mostly deterministic tests: tool-permission boundaries, unauthorised confirmation, cross-tenant leakage, invalid structured output, stale data, protected-characteristic steering. Prompt-injection tests via poisoned RAG chunks. Results reported as pass rates in the README. |
+| B | **RAG** (`search_knowledge_base`) | pgvector + Postgres FTS in Supabase; hybrid search with reciprocal rank fusion; local ONNX embeddings via `fastembed` (multilingual, no API key) with API fallback; optional cross-encoder rerank; ~15 synthetic docs / ~150 chunks, tenant-scoped; citations (doc + section); golden-set eval (BM25 vs dense vs hybrid vs +rerank: Recall@k, MRR, nDCG), half the queries Hinglish. **Rule:** prices are only quoted from structured tools, never from retrieved text (brochures go stale). |
+| C | **MCP server + client** | Python MCP SDK (FastMCP), streamable HTTP; read-only tools `search_units`, `get_unit_fact`, `find_slots`, `get_project_details`, `search_knowledge_base`; bearer token -> tenant server-side (tenant is never a tool argument); writes stay in the graph behind approval; tool schemas come from the shared registry; documented auth, permissions, errors, discovery; in-process mode behind a flag. `find_slots` must become side-effect-free first. |
+| D | **Recommender** | Content-based ranking (budget fit, BHK, locality, area, possession) with data-derived reasons; optional collaborative filtering experiment on simulated buyers (README states plainly that synthetic ground truth demonstrates the pipeline, not real-world performance); Precision@K / Recall@K / NDCG@K; protected characteristics are never features (tested). |
+| E | **Production engineering (items that fit this project)** | Async FastAPI, API auth + rate limiting, structlog, LLM retry/timeouts, integration tests, migrations (done); Redis only for rate limits + embedding cache; `arq` background jobs for lead briefs, hold-expiry sweeper, ingestion. No Kubernetes. |
+
+Engine design note (Day 3): the core graph is synchronous (sync SQLAlchemy + sync PostgresSaver); FastAPI runs it in a threadpool. Async is applied where it pays (API layer, workers, ingestion), not by rewriting the engine.

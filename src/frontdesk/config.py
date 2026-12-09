@@ -4,12 +4,9 @@ from urllib.parse import quote, unquote
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-def to_sqlalchemy_url(url: str) -> str:
-    """Normalise a libpq-style URL to the psycopg3 SQLAlchemy driver.
-
-    Tolerates unencoded special characters (e.g. '@') in the password by
-    splitting on the LAST '@', then percent-encoding the credentials.
-    """
+def _normalise(url: str, scheme_out: str) -> str:
+    """Rewrite a postgres URL's scheme, tolerating unencoded special characters
+    (e.g. '@') in the password by splitting on the LAST '@' and re-encoding."""
     for prefix in ("postgresql://", "postgres://"):
         if url.startswith(prefix):
             rest = url[len(prefix) :]
@@ -20,8 +17,18 @@ def to_sqlalchemy_url(url: str) -> str:
                 if sep:
                     creds += ":" + quote(unquote(password), safe="")
                 rest = f"{creds}@{hostpart}"
-            return "postgresql+psycopg://" + rest
+            return scheme_out + rest
     return url
+
+
+def to_sqlalchemy_url(url: str) -> str:
+    """For SQLAlchemy + psycopg3."""
+    return _normalise(url, "postgresql+psycopg://")
+
+
+def to_libpq_url(url: str) -> str:
+    """For raw psycopg / LangGraph checkpointer."""
+    return _normalise(url, "postgresql://")
 
 
 class Settings(BaseSettings):
