@@ -84,6 +84,23 @@ class Tenant(Base):
     __table_args__ = (CheckConstraint("staleness_hours > 0", name="staleness_positive"),)
 
 
+class StaffUser(Base):
+    """Human staff who may see leads and approve visits. Authenticated by a bearer
+    token; only its sha256 is stored (tokens are long random strings, so a fast
+    hash is appropriate)."""
+
+    __tablename__ = "staff_users"
+
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey(f"{SCHEMA}.tenants.tenant_id"), primary_key=True
+    )
+    staff_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    token_hash: Mapped[str] = mapped_column(Text, unique=True)
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+
 class Project(Base):
     __tablename__ = "projects"
 

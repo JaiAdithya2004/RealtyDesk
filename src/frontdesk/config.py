@@ -42,6 +42,19 @@ class Settings(BaseSettings):
     llm_model_fast: str = "claude-haiku-5-5"  # understand / tool planning / reflect
     llm_model_strong: str = "claude-sonnet-5-5"  # buyer-facing text
 
+    # API
+    max_message_chars: int = 2000
+    chat_rate_per_ip: int = 30  # requests / minute
+    chat_rate_per_conversation: int = 12  # requests / minute
+    staff_rate_per_token: int = 120  # requests / minute
+    trust_proxy_headers: bool = False  # honour X-Forwarded-For (only behind a trusted proxy)
+
+    # Langfuse tracing (optional: no keys -> tracing is a no-op)
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = "https://cloud.langfuse.com"
+    environment: str = "dev"
+
     @property
     def sqlalchemy_url(self) -> str:
         return to_sqlalchemy_url(self.database_url)

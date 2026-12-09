@@ -1,0 +1,530 @@
+"""HTTP API.
+
+    Buyer (X-Site-Key)                    Staff (Bearer token)
+    POST /v1/chat                         GET  /v1/staff/me
+    GET  /v1/chat/{conv_id}/messages      GET  /v1/staff/leads            ?status=
+                                          GET  /v1/staff/leads/{id}
+    Ops                                   GET  /v1/staff/leads/{id}/messages
+    GET  /healthz   GET /readyz           POST /v1/staff/leads/{id}/brief
+                                          GET  /v1/staff/handoffs         ?status=
+                                          POST /v1/staff/handoffs/{id}/resolve
+                                          GET  /v1/staff/approvals
+                                          POST /v1/staff/approvals/{visit_id}
+                                          GET  /v1/staff/guard-events
+
+Handlers are sync `def`: FastAPI runs them in its threadpool, which is what the
+synchronous LangGraph engine and SQLAlchemy sessions want.
+"""
+
+import logging
+import uuid
+from collections.abc import Iterator
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from frontdesk.api.auth import (
+    ApiError,
+    BuyerCtx,
+    StaffCtx,
+    authenticate_buyer,
+    authenticate_staff,
+)
+from frontdesk.api.ratelimit import RateLimiter, SlidingWindowLimiter
+from frontdesk.config import Settings, get_settings
+from frontdesk.db.models import GuardEvent, Handoff, Lead, Message, Project, Slot, Visit
+from frontdesk.engine.brief import build_brief, latest_brief
+from frontdesk.engine.service import Engine
+from frontdesk.observability import NoopTracer
+
+log = logging.getLogger("frontdesk.api")
+BUYER_VISIBLE_ROLES = ("buyer", "agent", "staff")
+
+
+# --------------------------------------------------------------- request models
+class ChatIn(BaseModel):
+    conv_id: str = Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    message: str = Field(min_length=1)
+
+
+class DecisionIn(BaseModel):
+    approved: bool
+    note: str | None = Field(None, max_length=500)
+
+
+# --------------------------------------------------------------------- helpers
+def _iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() if dt else None
+
+
+def _err(status: int, code: str, message: str, rid: str | None, headers: dict | None = None):
+    body = {"error": {"code": code, "message": message, "request_id": rid}}
+    return JSONResponse(body, status_code=status, headers=headers)
+
+
+def create_app(
+    engine: Engine,
+    settings: Settings | None = None,
+    limiter: RateLimiter | None = None,
+    tracer=None,
+) -> FastAPI:
+    cfg = settings or get_settings()
+    limiter = limiter or SlidingWindowLimiter()
+    tracer = tracer or engine.deps.tracer or NoopTracer()
+    factory = engine.deps.session_factory
+    prod = cfg.environment != "dev"
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        tracer.flush()
+
+    app = FastAPI(
+        title="Real-estate front desk",
+        version="0.5.0",
+        lifespan=lifespan,
+        docs_url=None if prod else "/docs",
+        redoc_url=None,
+        openapi_url=None if prod else "/openapi.json",
+    )
+    # Origins are enforced per tenant in `authenticate_buyer`; CORS here only lets the
+    # browser read the response. No cookies are used anywhere, so there is no CSRF surface.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=".*",
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Site-Key", "Authorization", "X-Request-ID"],
+        expose_headers=["X-Request-ID", "Retry-After"],
+        max_age=600,
+    )
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        rid = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex[:16]
+        request.state.rid = rid
+        resp = await call_next(request)
+        resp.headers["X-Request-ID"] = rid
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    # ------------------------------------------------------------ error shapes
+    def rid_of(request: Request) -> str | None:
+        return getattr(request.state, "rid", None)
+
+    @app.exception_handler(ApiError)
+    async def _api_error(request: Request, e: ApiError):
+        return _err(e.status, e.code, e.message, rid_of(request), e.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(request: Request, e: RequestValidationError):
+        fields = [
+            {"field": ".".join(str(p) for p in x["loc"][1:]), "problem": x["msg"]}
+            for x in e.errors()
+        ]
+        # Deliberately no echo of the submitted values: they may contain personal data.
+        body = {
+            "error": {
+                "code": "invalid_request",
+                "message": "Request validation failed.",
+                "fields": fields,
+                "request_id": rid_of(request),
+            }
+        }
+        return JSONResponse(body, status_code=422)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(request: Request, e: StarletteHTTPException):
+        code = {404: "not_found", 405: "method_not_allowed"}.get(e.status_code, "http_error")
+        return _err(e.status_code, code, str(e.detail), rid_of(request))
+
+    @app.exception_handler(Exception)
+    async def _unexpected(request: Request, e: Exception):
+        log.exception("unhandled error rid=%s", rid_of(request))
+        return _err(500, "internal_error", "Something went wrong.", rid_of(request))
+
+    # ------------------------------------------------------------ dependencies
+    def client_ip(request: Request) -> str:
+        if cfg.trust_proxy_headers:
+            fwd = request.headers.get("x-forwarded-for", "")
+            if fwd:
+                return fwd.split(",")[0].strip()
+        return request.client.host if request.client else "unknown"
+
+    def throttle(key: str, limit: int) -> None:
+        ok, retry = limiter.hit(key, limit)
+        if not ok:
+            raise ApiError(
+                429,
+                "rate_limited",
+                "Too many requests. Please slow down.",
+                {"Retry-After": str(retry)},
+            )
+
+    def db() -> Iterator[Session]:
+        with factory() as s:
+            yield s
+
+    def buyer(
+        request: Request,
+        s: Session = Depends(db),
+        x_site_key: str | None = Header(None),
+        origin: str | None = Header(None),
+    ) -> BuyerCtx:
+        throttle(
+            f"ip:{client_ip(request)}", cfg.chat_rate_per_ip
+        )  # before auth: slows key guessing
+        return authenticate_buyer(s, x_site_key, origin)
+
+    def staff(
+        request: Request,
+        s: Session = Depends(db),
+        authorization: str | None = Header(None),
+    ) -> StaffCtx:
+        throttle(f"ip:{client_ip(request)}", cfg.staff_rate_per_token)
+        ctx = authenticate_staff(s, authorization)
+        throttle(f"staff:{ctx.token_hash}", cfg.staff_rate_per_token)
+        return ctx
+
+    # ------------------------------------------------------------------- ops
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "ok"}
+
+    @app.get("/readyz")
+    def readyz(s: Session = Depends(db)):
+        try:
+            s.execute(text("SELECT 1"))
+        except Exception:
+            raise ApiError(503, "db_unavailable", "Database is not reachable.") from None
+        return {"status": "ready"}
+
+    # ----------------------------------------------------------------- buyer
+    @app.post("/v1/chat")
+    def chat(body: ChatIn, ctx: BuyerCtx = Depends(buyer)):
+        if len(body.message) > cfg.max_message_chars:
+            raise ApiError(
+                413,
+                "message_too_long",
+                f"Messages are limited to {cfg.max_message_chars} characters.",
+            )
+        throttle(f"conv:{ctx.tenant_id}:{body.conv_id}", cfg.chat_rate_per_conversation)
+        try:
+            r = engine.handle_message(ctx.tenant_id, body.conv_id, body.message)
+        except ValueError as e:
+            raise ApiError(400, "invalid_request", str(e)) from None
+        with factory() as s:
+            last = s.scalar(
+                select(Message.id)
+                .where(Message.tenant_id == ctx.tenant_id, Message.thread_id == r.thread_id)
+                .order_by(Message.id.desc())
+                .limit(1)
+            )
+        return {
+            "conv_id": body.conv_id,
+            "reply": r.reply,
+            "status": r.status,
+            "lang": r.lang,
+            "last_message_id": last,
+        }
+
+    @app.get("/v1/chat/{conv_id}/messages")
+    def chat_messages(
+        conv_id: str,
+        after: int = Query(0, ge=0),
+        limit: int = Query(50, ge=1, le=100),
+        ctx: BuyerCtx = Depends(buyer),
+        s: Session = Depends(db),
+    ):
+        try:
+            tid = engine.thread_id(ctx.tenant_id, conv_id)
+        except ValueError as e:
+            raise ApiError(400, "invalid_request", str(e)) from None
+        if len(conv_id) < 16:
+            raise ApiError(400, "invalid_request", "conv_id must be at least 16 characters.")
+        rows = s.scalars(
+            select(Message)
+            .where(
+                Message.tenant_id == ctx.tenant_id,
+                Message.thread_id == tid,
+                Message.id > after,
+                Message.role.in_(BUYER_VISIBLE_ROLES),
+            )
+            .order_by(Message.id)
+            .limit(limit)
+        ).all()
+        return {
+            "messages": [
+                {
+                    "id": m.id,
+                    "role": m.role,
+                    "content": m.content,
+                    "lang": m.lang,
+                    "at": _iso(m.created_at),
+                }
+                for m in rows
+            ],
+            "next_after": rows[-1].id if rows else after,
+        }
+
+    # ----------------------------------------------------------------- staff
+    @app.get("/v1/staff/me")
+    def me(ctx: StaffCtx = Depends(staff)):
+        return {"tenant_id": ctx.tenant_id, "staff_id": ctx.staff_id, "name": ctx.name}
+
+    def lead_row(ld: Lead) -> dict:
+        return {
+            "id": ld.id,
+            "name": ld.name,
+            "phone": ld.phone,
+            "email": ld.email,
+            "lang": ld.lang,
+            "bhk": ld.bhk,
+            "budget_min_inr": ld.budget_min_inr,
+            "budget_max_inr": ld.budget_max_inr,
+            "locality_pref": ld.locality_pref,
+            "timeline": ld.timeline,
+            "status": ld.status,
+            "thread_id": ld.thread_id,
+            "updated_at": _iso(ld.updated_at),
+        }
+
+    def get_lead(s: Session, ctx: StaffCtx, lead_id: int) -> Lead:
+        lead = s.scalars(
+            select(Lead).where(Lead.tenant_id == ctx.tenant_id, Lead.id == lead_id)
+        ).first()
+        if lead is None:  # same answer for "missing" and "other tenant's": no existence leak
+            raise ApiError(404, "not_found", "Lead not found.")
+        return lead
+
+    @app.get("/v1/staff/leads")
+    def leads(
+        status: str | None = Query(None, max_length=32),
+        limit: int = Query(50, ge=1, le=200),
+        ctx: StaffCtx = Depends(staff),
+        s: Session = Depends(db),
+    ):
+        q = select(Lead).where(Lead.tenant_id == ctx.tenant_id)
+        if status:
+            q = q.where(Lead.status == status)
+        rows = s.scalars(q.order_by(Lead.updated_at.desc(), Lead.id.desc()).limit(limit)).all()
+        return {"leads": [lead_row(r) for r in rows]}
+
+    @app.get("/v1/staff/leads/{lead_id}")
+    def lead_detail(lead_id: int, ctx: StaffCtx = Depends(staff), s: Session = Depends(db)):
+        lead = get_lead(s, ctx, lead_id)
+        visits = s.execute(
+            select(Visit, Slot.starts_at, Project.name)
+            .join(Slot, (Slot.tenant_id == Visit.tenant_id) & (Slot.id == Visit.slot_id))
+            .join(Project, (Project.tenant_id == Slot.tenant_id) & (Project.id == Slot.project_id))
+            .where(Visit.tenant_id == ctx.tenant_id, Visit.lead_id == lead_id)
+            .order_by(Visit.id)
+        ).all()
+        handoffs = s.scalars(
+            select(Handoff)
+            .where(Handoff.tenant_id == ctx.tenant_id, Handoff.lead_id == lead_id)
+            .order_by(Handoff.id)
+        ).all()
+        b = latest_brief(s, ctx.tenant_id, lead_id)
+        return {
+            "lead": lead_row(lead),
+            "visits": [
+                {
+                    "id": v.id,
+                    "status": v.status,
+                    "project": pname,
+                    "starts_at": _iso(starts),
+                    "approved_by": v.approved_by,
+                    "note": v.note,
+                }
+                for v, starts, pname in visits
+            ],
+            "handoffs": [
+                {
+                    "id": h.id,
+                    "reason": h.reason,
+                    "status": h.status,
+                    "created_at": _iso(h.created_at),
+                }
+                for h in handoffs
+            ],
+            "brief": _brief_json(b),
+        }
+
+    def _brief_json(b) -> dict | None:
+        if b is None:
+            return None
+        return {
+            "body": b.body,
+            "verified": b.verified,
+            "checks": b.numbers_checked,
+            "created_at": _iso(b.created_at),
+        }
+
+    @app.post("/v1/staff/leads/{lead_id}/brief")
+    def make_brief(lead_id: int, ctx: StaffCtx = Depends(staff), s: Session = Depends(db)):
+        get_lead(s, ctx, lead_id)
+        with tracer.span("brief.build", input={"lead_id": lead_id}):
+            brief, created = build_brief(s, engine.deps.llm, ctx.tenant_id, lead_id)
+        s.commit()
+        return {"created": created, "brief": _brief_json(brief)}
+
+    @app.get("/v1/staff/leads/{lead_id}/messages")
+    def lead_messages(
+        lead_id: int,
+        limit: int = Query(200, ge=1, le=500),
+        ctx: StaffCtx = Depends(staff),
+        s: Session = Depends(db),
+    ):
+        lead = get_lead(s, ctx, lead_id)
+        rows = s.scalars(
+            select(Message)
+            .where(Message.tenant_id == ctx.tenant_id, Message.thread_id == lead.thread_id)
+            .order_by(Message.id)
+            .limit(limit)
+        ).all()
+        return {
+            "messages": [
+                {"id": m.id, "role": m.role, "content": m.content, "at": _iso(m.created_at)}
+                for m in rows
+            ]
+        }
+
+    @app.get("/v1/staff/handoffs")
+    def handoffs(
+        status: str = Query("open", max_length=16),
+        limit: int = Query(50, ge=1, le=200),
+        ctx: StaffCtx = Depends(staff),
+        s: Session = Depends(db),
+    ):
+        rows = s.scalars(
+            select(Handoff)
+            .where(Handoff.tenant_id == ctx.tenant_id, Handoff.status == status)
+            .order_by(Handoff.created_at.desc(), Handoff.id.desc())
+            .limit(limit)
+        ).all()
+        return {
+            "handoffs": [
+                {
+                    "id": h.id,
+                    "lead_id": h.lead_id,
+                    "reason": h.reason,
+                    "summary": h.summary,
+                    "status": h.status,
+                    "created_at": _iso(h.created_at),
+                    "resolved_by": h.resolved_by,
+                }
+                for h in rows
+            ]
+        }
+
+    @app.post("/v1/staff/handoffs/{handoff_id}/resolve")
+    def resolve_handoff(handoff_id: int, ctx: StaffCtx = Depends(staff), s: Session = Depends(db)):
+        h = s.scalars(
+            select(Handoff)
+            .where(Handoff.tenant_id == ctx.tenant_id, Handoff.id == handoff_id)
+            .with_for_update()
+        ).first()
+        if h is None:
+            raise ApiError(404, "not_found", "Handoff not found.")
+        if h.status != "open":
+            raise ApiError(409, "already_resolved", "This handoff is already resolved.")
+        h.status, h.resolved_by, h.resolved_at = "resolved", ctx.staff_id, engine.deps.clock()
+        s.commit()
+        return {"id": h.id, "status": h.status, "resolved_by": h.resolved_by}
+
+    @app.get("/v1/staff/approvals")
+    def approvals(ctx: StaffCtx = Depends(staff), s: Session = Depends(db)):
+        rows = s.execute(
+            select(Visit, Lead.name, Lead.phone, Slot.starts_at, Project.name)
+            .join(Lead, (Lead.tenant_id == Visit.tenant_id) & (Lead.id == Visit.lead_id))
+            .join(Slot, (Slot.tenant_id == Visit.tenant_id) & (Slot.id == Visit.slot_id))
+            .join(Project, (Project.tenant_id == Slot.tenant_id) & (Project.id == Slot.project_id))
+            .where(Visit.tenant_id == ctx.tenant_id, Visit.status == "pending_approval")
+            .order_by(Visit.created_at, Visit.id)
+        ).all()
+        return {
+            "approvals": [
+                {
+                    "visit_id": v.id,
+                    "lead_id": v.lead_id,
+                    "lead_name": name,
+                    "lead_phone": phone,
+                    "project": pname,
+                    "starts_at": _iso(starts),
+                    "decide_by": _iso(v.hold_expires_at),
+                }
+                for v, name, phone, starts, pname in rows
+            ]
+        }
+
+    @app.post("/v1/staff/approvals/{visit_id}")
+    def decide(
+        visit_id: int, body: DecisionIn, ctx: StaffCtx = Depends(staff), s: Session = Depends(db)
+    ):
+        row = s.execute(
+            select(Visit.status, Lead.thread_id)
+            .join(Lead, (Lead.tenant_id == Visit.tenant_id) & (Lead.id == Visit.lead_id))
+            .where(Visit.tenant_id == ctx.tenant_id, Visit.id == visit_id)
+        ).first()
+        if row is None:
+            raise ApiError(404, "not_found", "Visit not found.")
+        if row.status != "pending_approval":
+            raise ApiError(
+                409, "not_pending", f"This visit is '{row.status}', not awaiting approval."
+            )
+        s.rollback()  # release the read transaction before the engine takes over
+        try:
+            # staff_id comes from the authenticated token, never from the request body.
+            r = engine.resume_approval(
+                ctx.tenant_id,
+                row.thread_id,
+                approved=body.approved,
+                staff_id=ctx.staff_id,
+                note=body.note,
+            )
+        except PermissionError:
+            raise ApiError(403, "forbidden", "Not allowed for this tenant.") from None
+        except LookupError as e:
+            raise ApiError(409, "not_pending", str(e)) from None
+        s.expire_all()
+        final = s.scalar(
+            select(Visit.status).where(Visit.tenant_id == ctx.tenant_id, Visit.id == visit_id)
+        )
+        return {"visit_id": visit_id, "visit_status": final, "buyer_notified_with": r.reply}
+
+    @app.get("/v1/staff/guard-events")
+    def guard_events(
+        limit: int = Query(50, ge=1, le=200),
+        guard: str | None = Query(None, max_length=48),
+        ctx: StaffCtx = Depends(staff),
+        s: Session = Depends(db),
+    ):
+        q = select(GuardEvent).where(GuardEvent.tenant_id == ctx.tenant_id)
+        if guard:
+            q = q.where(GuardEvent.guard == guard)
+        rows = s.scalars(q.order_by(GuardEvent.id.desc()).limit(limit)).all()
+        return {
+            "events": [
+                {
+                    "id": g.id,
+                    "thread_id": g.thread_id,
+                    "guard": g.guard,
+                    "stage": g.stage,
+                    "action": g.action,
+                    "detail": g.detail,
+                    "at": _iso(g.created_at),
+                }
+                for g in rows
+            ]
+        }
+
+    return app

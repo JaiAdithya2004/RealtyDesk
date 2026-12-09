@@ -19,6 +19,7 @@ _WIPE_ORDER = [
     m.Slot,
     m.Unit,
     m.Project,
+    m.StaffUser,
     m.Tenant,
 ]
 
@@ -30,6 +31,7 @@ def load(engine: Engine, ds: Dataset) -> dict[str, int]:
             s.execute(delete(model).where(model.tenant_id.in_(tenant_ids)))
 
         s.execute(insert(m.Tenant), ds.tenants)
+        s.execute(insert(m.StaffUser), ds.staff)
         s.execute(
             insert(m.Project),
             [{k: v for k, v in p.items()} for p in ds.projects],

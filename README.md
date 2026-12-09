@@ -2,7 +2,7 @@
 
 A LangGraph agent that answers unit questions from tool data only, books site visits with human approval, and writes verified lead briefs. English and Hinglish. See [PLAN.md](PLAN.md) for the design and decisions.
 
-**Status:** Day 4 of 7. Done: data layer, tools, LangGraph engine with staff approval + Postgres checkpointer, guards, Claude adapter. Next: lead brief, FastAPI, Langfuse, UIs.
+**Status:** Day 5 of 7. Done: data layer, tools, LangGraph engine with staff approval + Postgres checkpointer, guards, Claude adapter, verified lead briefs, FastAPI (auth, rate limits, staff approvals), optional Langfuse tracing. Next: Gradio + Streamlit UIs, eval set, demo.
 
 ## Dev setup
 
@@ -27,7 +27,7 @@ docker compose --profile dev run --rm app python -m frontdesk.seed
 
 ## Data model (schema `app`)
 
-`tenants`, `projects`, `units`, `slots`, `leads`, `visits`, `lead_briefs`, `handoffs`, `messages`, `guard_events`.
+`tenants`, `projects`, `units`, `slots`, `leads`, `visits`, `lead_briefs`, `handoffs`, `messages`, `guard_events`, `staff_users`.
 
 - Every row carries `tenant_id`; cross-table references are composite `(tenant_id, id)` foreign keys, so the database rejects cross-tenant links.
 - Double-booking is blocked by a partial unique index (one live visit per slot).
@@ -49,6 +49,32 @@ docker compose --profile dev run --rm app python -m frontdesk.seed
 | Model failure | graph | Outage, refusal or invalid output fails closed: fixed handoff message, human notified, nothing unreviewed is sent. |
 
 Fixed templates are exempt from post checks. Every guard hit is written to `app.guard_events`.
+
+## Lead brief
+
+Handover note for the human who takes over. The facts block (contact, requirements, budget, visits, handoffs, guard flags) is rendered by code from the database. The model only writes a short narrative, and it is machine-checked before storage: every rupee amount must equal one of the lead's recorded budget figures, every "N BHK" must equal the lead's BHK, and no other digits are allowed. One retry; after that, or if the model is down, the brief is the facts block alone. A brief is only regenerated when the facts change.
+
+## API
+
+```bash
+docker compose --profile dev run --rm -p 8000:8000 app uvicorn --factory frontdesk.api.main:create_default_app --host 0.0.0.0 --port 8000
+```
+
+| Caller | Auth | Routes |
+|---|---|---|
+| Buyer (web chat) | `X-Site-Key` (public by design) + per-tenant `Origin` allow-list + unguessable `conv_id` (16-64 chars) | `POST /v1/chat`, `GET /v1/chat/{conv_id}/messages?after=` (outbox cursor) |
+| Staff | `Authorization: Bearer <token>` (only the sha256 is stored) | `/v1/staff/me`, `leads`, `leads/{id}`, `leads/{id}/messages`, `POST leads/{id}/brief`, `handoffs`, `POST handoffs/{id}/resolve`, `approvals`, `POST approvals/{visit_id}`, `guard-events` |
+| Ops | none | `/healthz`, `/readyz` |
+
+- Approver identity comes from the token, never the request body. Other tenants' records answer 404, not 403.
+- Rate limits (per minute, settings-driven): per IP (applied before auth, so key guessing is throttled), per conversation, per staff token. 429 + `Retry-After`. In-memory sliding window behind a small interface; Redis comes in the production phase.
+- One error shape (`{"error": {code, message, request_id}}`), `X-Request-ID` on every response, validation errors never echo the submitted values, 500s never leak internals. Interactive docs are disabled unless `ENVIRONMENT=dev`.
+- Two requests on the same conversation are serialised so the transcript cannot interleave.
+- Dev credentials (seed only): site key `dev-site-key-<tenant>`, staff token `dev-staff-token-<tenant>-staff_anita`.
+
+## Tracing (Langfuse, optional)
+
+Set `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` (and `LANGFUSE_HOST` if not EU cloud) to turn it on; without keys tracing is a no-op. One trace per chat turn with a span per graph node and a generation per model call, grouped by conversation (`session_id` = thread id) and tagged by tenant. Phones and emails are masked in payloads; cards, UPI, Aadhaar and PAN are redacted before anything is traced. Tracing failures never affect a chat.
 
 ## Tests
 

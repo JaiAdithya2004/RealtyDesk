@@ -136,11 +136,20 @@ class Dataset:
     leads: list[dict] = field(default_factory=list)
     visits: list[dict] = field(default_factory=list)  # carry lead_thread / slot key
     handoffs: list[dict] = field(default_factory=list)
+    staff: list[dict] = field(default_factory=list)
 
 
 def _round_price(x: float) -> int:
     """Round to the nearest Rs 50,000, like real listings."""
     return int(round(x / 50_000) * 50_000)
+
+
+STAFF = [("staff_anita", "Anita Desai"), ("staff_rahul", "Rahul Khanna")]
+
+
+def staff_token(tenant_id: str, staff_id: str) -> str:
+    """Dev-only bearer token. Real deployments issue random tokens."""
+    return f"dev-staff-token-{tenant_id}-{staff_id}"
 
 
 def _site_key_hash(tenant_id: str) -> str:
@@ -172,6 +181,19 @@ def build_dataset(now: datetime, seed: int = SEED) -> Dataset:
                 allowed_origins=["http://localhost:3000"],
             )
         )
+
+    for t in TENANTS:
+        for staff_id, name in STAFF:
+            ds.staff.append(
+                dict(
+                    tenant_id=t["tenant_id"],
+                    staff_id=staff_id,
+                    name=name,
+                    token_hash=hashlib.sha256(
+                        staff_token(t["tenant_id"], staff_id).encode()
+                    ).hexdigest(),
+                )
+            )
 
     for p in PROJECTS:
         limit_h = limits[p.tenant_id]

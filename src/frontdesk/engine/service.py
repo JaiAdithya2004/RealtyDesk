@@ -9,6 +9,8 @@ would orphan the pending approval); they get a fixed status reply instead.
 """
 
 import re
+import threading
+import zlib
 from dataclasses import dataclass, field
 
 from langgraph.types import Command
@@ -32,9 +34,17 @@ class TurnResult:
 
 
 class Engine:
+    _LOCK_STRIPES = 64
+
     def __init__(self, deps: Deps, checkpointer):
         self.deps = deps
         self.graph = build_graph(deps, checkpointer)
+        # Two requests on the same conversation (double-click, retry) must not run
+        # the graph concurrently. A fixed pool of striped locks keeps memory bounded.
+        self._locks = [threading.Lock() for _ in range(self._LOCK_STRIPES)]
+
+    def _lock(self, thread_id: str) -> threading.Lock:
+        return self._locks[zlib.crc32(thread_id.encode()) % self._LOCK_STRIPES]
 
     # ------------------------------------------------------------ helpers
     @staticmethod
@@ -77,16 +87,29 @@ class Engine:
         if not text:
             raise ValueError("empty message")
 
-        if self.pending_interrupt(tid) is not None:
-            return self._while_pending(tenant_id, tid, text)
-
-        # Card/UPI/Aadhaar/PAN never reach storage, the checkpoint, or a model.
+        # Card/UPI/Aadhaar/PAN never reach storage, the checkpoint, a model, or a trace.
         clean, sensitive = guards.redact(text)
-        self.graph.invoke(
-            {"tenant_id": tenant_id, "thread_id": tid, "user_text": clean, "sensitive": sensitive},
-            self._cfg(tid),
-        )
-        return self._result(tid)
+        with (
+            self._lock(tid),
+            self.deps.tracer.trace(
+                "chat.turn", session_id=tid, tenant_id=tenant_id, input={"message": clean}
+            ) as h,
+        ):
+            if self.pending_interrupt(tid) is not None:
+                result = self._while_pending(tenant_id, tid, text)
+            else:
+                self.graph.invoke(
+                    {
+                        "tenant_id": tenant_id,
+                        "thread_id": tid,
+                        "user_text": clean,
+                        "sensitive": sensitive,
+                    },
+                    self._cfg(tid),
+                )
+                result = self._result(tid)
+            h.update(output={"status": result.status, "flags": result.flags})
+            return result
 
     def _while_pending(self, tenant_id: str, tid: str, text: str) -> TurnResult:
         lang = self.graph.get_state(self._cfg(tid)).values.get("lang")
@@ -118,8 +141,17 @@ class Engine:
     ) -> TurnResult:
         if not thread_id.startswith(f"{tenant_id}:"):
             raise PermissionError("thread does not belong to this tenant")
-        if self.pending_interrupt(thread_id) is None:
-            raise LookupError("no approval is pending on this thread")
-        decision = {"approved": approved, "staff_id": staff_id, "note": note}
-        self.graph.invoke(Command(resume=decision), self._cfg(thread_id))
-        return self._result(thread_id)
+        with (
+            self._lock(thread_id),
+            self.deps.tracer.trace(
+                "staff.decision", session_id=thread_id, tenant_id=tenant_id,
+                input={"approved": approved},
+            ) as h,
+        ):  # fmt: skip
+            if self.pending_interrupt(thread_id) is None:
+                raise LookupError("no approval is pending on this thread")
+            decision = {"approved": approved, "staff_id": staff_id, "note": note}
+            self.graph.invoke(Command(resume=decision), self._cfg(thread_id))
+            result = self._result(thread_id)
+            h.update(output={"status": result.status})
+            return result

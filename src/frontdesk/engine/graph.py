@@ -17,10 +17,11 @@ on resume.
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.errors import GraphInterrupt
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 from sqlalchemy import select
@@ -32,6 +33,7 @@ from frontdesk.engine.llm import LLM, LLMError, Msg
 from frontdesk.engine.schemas import Critique, ToolDecision, Understanding
 from frontdesk.engine.state import AgentState
 from frontdesk.engine.store import add_message, record_guard_event
+from frontdesk.observability import NoopTracer, Tracer
 from frontdesk.tools import (
     LLM_TOOL_SPECS,
     call_tool,
@@ -59,6 +61,26 @@ class Deps:
     clock: Callable[[], datetime]
     max_steps: int = 4
     max_reflect_retries: int = 1
+    tracer: Tracer = field(default_factory=NoopTracer)
+
+
+# Only these keys of a node's output are copied into a trace: no free text, no PII.
+_TRACE_KEYS = ("intent", "lang", "guard_action", "guard_flags", "status", "approval", "llm_failed")
+
+
+def _traced(tracer: Tracer, name: str, fn):
+    def run(state):
+        with tracer.span(f"node.{name}") as h:
+            try:
+                out = fn(state)
+            except GraphInterrupt:
+                h.update(note="interrupted: waiting for staff")
+                raise
+            if isinstance(out, dict):
+                h.update(output={k: out[k] for k in _TRACE_KEYS if k in out})
+            return out
+
+    return run
 
 
 def _history(state: AgentState) -> list[Msg]:
@@ -447,7 +469,7 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         "compose": compose, "reflect": reflect, "handoff": handoff, "post_guards": post_guards,
         "send": send, "await_approval": await_approval, "finalize_visit": finalize_visit,
     }.items():  # fmt: skip
-        g.add_node(name, fn)
+        g.add_node(name, _traced(deps.tracer, name, fn))
 
     g.add_edge(START, "pre_guards")
     g.add_conditional_edges("pre_guards", after_pre, ["understand", "handoff", "post_guards"])
