@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     staff_rate_per_token: int = 120  # requests / minute
     trust_proxy_headers: bool = False  # honour X-Forwarded-For (only behind a trusted proxy)
 
+    # Email to the sales desk via Composio + Gmail (optional: no keys -> no email)
+    composio_api_key: str = ""
+    composio_user_id: str = ""
+    composio_connected_account_id: str = ""
+    dashboard_url: str = "http://localhost:3000"  # linked from notification emails
+
     # Langfuse tracing (optional: no keys -> tracing is a no-op)
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""

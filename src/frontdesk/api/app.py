@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 
-from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -44,6 +44,7 @@ from frontdesk.config import Settings, get_settings
 from frontdesk.db.models import GuardEvent, Handoff, Lead, Message, Project, Slot, Visit
 from frontdesk.engine.brief import build_brief, latest_brief
 from frontdesk.engine.service import Engine
+from frontdesk.notify import Notifier, get_notifier, messages_for, waiting_on_staff
 from frontdesk.observability import NoopTracer
 
 log = logging.getLogger("frontdesk.api")
@@ -76,10 +77,12 @@ def create_app(
     settings: Settings | None = None,
     limiter: RateLimiter | None = None,
     tracer=None,
+    notifier: Notifier | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     limiter = limiter or SlidingWindowLimiter()
     tracer = tracer or engine.deps.tracer or NoopTracer()
+    notifier = notifier or get_notifier(cfg)
     factory = engine.deps.session_factory
     prod = cfg.environment != "dev"
 
@@ -208,9 +211,29 @@ def create_app(
             raise ApiError(503, "db_unavailable", "Database is not reachable.") from None
         return {"status": "ready"}
 
+    # ----------------------------------------------------------- notifications
+    def waiting(tenant_id: str, thread_id: str):
+        """None when email is off, so no extra queries run."""
+        if not notifier.enabled:
+            return None
+        with factory() as s:
+            return waiting_on_staff(s, tenant_id, thread_id)
+
+    def queue_emails(tasks: BackgroundTasks, tenant_id: str, thread_id: str, before) -> None:
+        """Sent after the response, so a slow mail provider never delays the buyer."""
+        try:
+            with factory() as s:
+                after = waiting_on_staff(s, tenant_id, thread_id)
+                emails = messages_for(s, tenant_id, before, after, cfg.dashboard_url)
+        except Exception:
+            log.warning("could not prepare notification email", exc_info=True)
+            return
+        for to, subject, text_body in emails:
+            tasks.add_task(notifier.send, to, subject, text_body)
+
     # ----------------------------------------------------------------- buyer
     @app.post("/v1/chat")
-    def chat(body: ChatIn, ctx: BuyerCtx = Depends(buyer)):
+    def chat(body: ChatIn, tasks: BackgroundTasks, ctx: BuyerCtx = Depends(buyer)):
         if len(body.message) > cfg.max_message_chars:
             raise ApiError(
                 413,
@@ -219,9 +242,13 @@ def create_app(
             )
         throttle(f"conv:{ctx.tenant_id}:{body.conv_id}", cfg.chat_rate_per_conversation)
         try:
+            tid = engine.thread_id(ctx.tenant_id, body.conv_id)
+            before = waiting(ctx.tenant_id, tid)
             r = engine.handle_message(ctx.tenant_id, body.conv_id, body.message)
         except ValueError as e:
             raise ApiError(400, "invalid_request", str(e)) from None
+        if before is not None:
+            queue_emails(tasks, ctx.tenant_id, tid, before)
         with factory() as s:
             last = s.scalar(
                 select(Message.id)

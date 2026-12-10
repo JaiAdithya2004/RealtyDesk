@@ -1,0 +1,147 @@
+"""Email the sales desk when a buyer needs a human.
+
+Sending is done by application code, never by the model: there is no email tool in
+the registry, the recipient is the tenant's `handoff_contact`, and the text is a
+fixed template. Nothing a buyer types is put in the email, so a chat message cannot
+choose who gets mail or what it says. Details stay behind the staff login.
+
+Delivery goes through Composio (Gmail). Without keys every notice is a no-op.
+"""
+
+import logging
+from dataclasses import dataclass
+from typing import Protocol
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from frontdesk.config import Settings
+from frontdesk.db.models import Handoff, Lead, Tenant, Visit
+
+log = logging.getLogger("frontdesk.notify")
+COMPOSIO_URL = "https://backend.composio.dev/api/v3.1/tools/execute/GMAIL_SEND_EMAIL"
+
+
+class Notifier(Protocol):
+    enabled: bool
+
+    def send(self, to: str, subject: str, body: str) -> bool: ...
+
+
+class NoopNotifier:
+    enabled = False
+
+    def send(self, to: str, subject: str, body: str) -> bool:
+        return False
+
+
+class ComposioNotifier:
+    enabled = True
+
+    def __init__(
+        self,
+        api_key: str,
+        user_id: str,
+        connected_account_id: str = "",
+        client: httpx.Client | None = None,
+    ):
+        self._key = api_key
+        self._user_id = user_id
+        self._account = connected_account_id
+        self._client = client or httpx.Client(timeout=15)
+
+    def send(self, to: str, subject: str, body: str) -> bool:
+        """Best effort: a failed email is logged and never breaks the chat."""
+        payload = {
+            "user_id": self._user_id,
+            "arguments": {"recipient_email": to, "subject": subject, "body": body},
+        }
+        if self._account:
+            payload["connected_account_id"] = self._account
+        try:
+            r = self._client.post(COMPOSIO_URL, json=payload, headers={"x-api-key": self._key})
+            r.raise_for_status()
+            # Composio answers 200 even when the tool itself failed.
+            if not r.json().get("successful"):
+                log.warning("email not sent: provider reported failure")
+                return False
+        except (httpx.HTTPError, ValueError) as e:
+            # Type and status only: error bodies can echo the recipient address.
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            log.warning("email not sent: %s status=%s", type(e).__name__, status)
+            return False
+        return True
+
+
+def get_notifier(cfg: Settings) -> Notifier:
+    if cfg.composio_api_key and cfg.composio_user_id:
+        return ComposioNotifier(
+            cfg.composio_api_key, cfg.composio_user_id, cfg.composio_connected_account_id
+        )
+    return NoopNotifier()
+
+
+# ------------------------------------------------------------- what needs a human
+@dataclass(frozen=True)
+class Waiting:
+    """Items on one conversation that are waiting for staff."""
+
+    visits: frozenset[int] = frozenset()
+    handoffs: frozenset[int] = frozenset()
+
+
+def waiting_on_staff(db: Session, tenant_id: str, thread_id: str) -> Waiting:
+    visits = db.scalars(
+        select(Visit.id)
+        .join(Lead, (Lead.tenant_id == Visit.tenant_id) & (Lead.id == Visit.lead_id))
+        .where(
+            Visit.tenant_id == tenant_id,
+            Lead.thread_id == thread_id,
+            Visit.status == "pending_approval",
+        )
+    ).all()
+    handoffs = db.scalars(
+        select(Handoff.id).where(
+            Handoff.tenant_id == tenant_id,
+            Handoff.thread_id == thread_id,
+            Handoff.status == "open",
+        )
+    ).all()
+    return Waiting(frozenset(visits), frozenset(handoffs))
+
+
+def messages_for(
+    db: Session, tenant_id: str, before: Waiting, after: Waiting, dashboard_url: str
+) -> list[tuple[str, str, str]]:
+    """(to, subject, body) for each item that appeared between `before` and `after`."""
+    new_visits = sorted(after.visits - before.visits)
+    new_handoffs = sorted(after.handoffs - before.handoffs)
+    if not (new_visits or new_handoffs):
+        return []
+    tenant = db.get(Tenant, tenant_id)
+    to = (tenant.handoff_contact or "").strip() if tenant else ""
+    if "@" not in to:
+        return []
+    base = dashboard_url.rstrip("/")
+    out = []
+    for vid in new_visits:
+        out.append(
+            (
+                to,
+                f"[{tenant.name}] Site visit #{vid} needs approval",
+                f"A buyer has asked for a site visit and is waiting for your decision.\n"
+                f"The slot is only held for a limited time.\n\n"
+                f"Review it: {base}/staff\n",
+            )
+        )
+    for hid in new_handoffs:
+        out.append(
+            (
+                to,
+                f"[{tenant.name}] Buyer needs a person (handoff #{hid})",
+                f"The assistant has passed a conversation to your team.\n\n"
+                f"Open it: {base}/staff/handoffs\n",
+            )
+        )
+    return out
