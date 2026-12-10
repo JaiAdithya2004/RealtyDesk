@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from frontdesk.tools._common import ToolResult, failure
 from frontdesk.tools.knowledge import search_knowledge_base
 from frontdesk.tools.leads import raise_handoff, save_lead
+from frontdesk.tools.projects import get_project_details
 from frontdesk.tools.units import get_unit_fact, search_units
 from frontdesk.tools.visits import find_slots, hold_visit
 
@@ -66,6 +67,11 @@ class SaveLeadArgs(_Args):
     timeline: str | None = None
 
 
+class GetProjectDetailsArgs(_Args):
+    project_id: int | None = None
+    project_name: str | None = None
+
+
 class SearchKnowledgeArgs(_Args):
     query: str = Field(min_length=2, max_length=300)
     project_name: str | None = None
@@ -108,6 +114,14 @@ LLM_TOOL_SPECS: dict[str, ToolSpec] = {
             "possession_date, ...) about a unit, with its as-of time.",
             GetUnitFactArgs,
             get_unit_fact,
+        ),
+        ToolSpec(
+            "get_project_details",
+            "Facts about one project (city, locality, RERA registration number or 'not on "
+            "file', possession date) and the configurations currently available with their "
+            "price ranges. Use project_id or project_name.",
+            GetProjectDetailsArgs,
+            get_project_details,
         ),
         ToolSpec(
             "find_slots",

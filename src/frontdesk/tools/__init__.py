@@ -1,5 +1,6 @@
 from frontdesk.tools._common import ToolResult
 from frontdesk.tools.leads import raise_handoff, save_lead
+from frontdesk.tools.projects import get_project_details
 from frontdesk.tools.registry import LLM_TOOL_SPECS, call_tool
 from frontdesk.tools.units import get_unit_fact, search_units
 from frontdesk.tools.visits import (
@@ -16,7 +17,7 @@ from frontdesk.tools.visits import (
 LLM_TOOLS = {name: spec.fn for name, spec in LLM_TOOL_SPECS.items()}
 
 __all__ = [
-    "LLM_TOOLS", "LLM_TOOL_SPECS", "call_tool", "ToolResult", "confirm_visit", "find_slots", "get_unit_fact", "hold_visit",
+    "LLM_TOOLS", "LLM_TOOL_SPECS", "call_tool", "ToolResult", "confirm_visit", "find_slots", "get_project_details", "get_unit_fact", "hold_visit",
     "raise_handoff", "reject_visit", "release_expired_holds", "save_lead", "search_units",
     "submit_for_approval",
 ]  # fmt: skip

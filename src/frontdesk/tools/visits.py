@@ -13,7 +13,7 @@ a visit that never went through `pending_approval`.
 from datetime import date, datetime, time, timedelta
 
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -50,6 +50,25 @@ def release_expired_holds(db: Session, tenant_id: str, now: datetime) -> int:
             .values(status=SlotStatus.FREE.value)
         )
     return len(slot_ids)
+
+
+def _bookable(now: datetime):
+    """A slot a buyer could take right now, decided WITHOUT writing anything.
+
+    Free, or held where every hold on it has already run out (nobody else is waiting on it).
+    The row itself is only cleaned up later by release_expired_holds, inside a tool that
+    is allowed to write (hold_visit). This keeps find_slots read-only, which is what lets a
+    read-only MCP session serve it."""
+    still_live = exists().where(
+        Visit.tenant_id == Slot.tenant_id,
+        Visit.slot_id == Slot.id,
+        Visit.status.in_(_LIVE),
+        or_(Visit.hold_expires_at.is_(None), Visit.hold_expires_at >= now),
+    )
+    return or_(
+        Slot.status == SlotStatus.FREE.value,
+        and_(Slot.status == SlotStatus.HELD.value, ~still_live),
+    )
 
 
 class SlotView(BaseModel):
@@ -95,7 +114,6 @@ def find_slots(
     if project is None:
         return failure("project_not_found", "No matching project for this tenant")
 
-    release_expired_holds(db, tenant_id, now)
     days = max(1, min(days, 30))
     limit = max(1, min(limit, 12))
     start_day = from_date or now.astimezone(IST).date()
@@ -107,7 +125,7 @@ def find_slots(
         .where(
             Slot.tenant_id == tenant_id,
             Slot.project_id == project.id,
-            Slot.status == SlotStatus.FREE.value,
+            _bookable(now),
             Slot.starts_at > window_start,
             Slot.starts_at < window_end,
         )

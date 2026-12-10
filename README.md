@@ -143,3 +143,18 @@ docker compose --profile dev run --rm app python -m pytest -m security  # attack
 docker compose --profile dev run --rm app python scripts/smoke_engine.py  # pause/restart/resume on the real DB
 docker compose --profile dev run --rm app python scripts/smoke_llm.py     # live Claude check (needs credentials)
 ```
+
+## MCP server (read-only)
+
+Exposes five read-only tools to MCP clients (Claude Desktop/Code, other agents): `search_units`, `get_unit_fact`, `find_slots`, `get_project_details`, `search_knowledge_base`. Write tools (holds, leads, handoffs) are deliberately **not** exposed.
+
+- **Tenant is never an argument.** A staff bearer token is verified server-side and maps to a tenant; the tool schemas contain no `tenant_id`.
+- **Read-only twice:** only read tools are registered, and each call runs in `SET TRANSACTION READ ONLY` and is always rolled back. `find_slots` no longer writes.
+- Per-token rate limit applies.
+
+```bash
+# HTTP (streamable), port 8765
+docker compose --profile dev run --rm -p 8765:8765 app python -m frontdesk.mcp_service --host 0.0.0.0
+# stdio, e.g. for Claude Desktop/Code
+MCP_TOKEN=<staff token> python -m frontdesk.mcp_service --stdio
+```
