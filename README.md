@@ -2,7 +2,13 @@
 
 A LangGraph agent that answers unit questions from tool data only, books site visits with human approval, and writes verified lead briefs. English and Hinglish. See [PLAN.md](PLAN.md) for the design and decisions.
 
-**Status:** Day 6 of 7. Done: data layer, tools, LangGraph engine with staff approval + Postgres checkpointer, guards, Claude adapter, verified lead briefs, FastAPI (auth, rate limits, staff approvals), Langfuse tracing, Gradio buyer chat and Streamlit staff console. Next: eval set, diagram, demo.
+**Status:** core build complete (Day 7 of 7). Data layer, tools, LangGraph engine with staff approval and a Postgres checkpointer, guards, Claude adapter, verified lead briefs, FastAPI, Langfuse tracing, Gradio chat, Streamlit staff console, 63-case golden set, 330 tests.
+
+**Not yet verified live:** the Claude adapter and Langfuse (no credentials were available; both are covered by tests with fakes, and the app fails closed without a model key).
+
+Docs: [architecture and diagrams](docs/ARCHITECTURE.md) · [demo script](docs/DEMO.md) · [plan and decisions](PLAN.md)
+
+**Next (approved extras, see PLAN.md section 10):** RAG over brochures/FAQs, an MCP server and client, a recommender, then production items (Redis rate limits, background jobs, structured logging).
 
 ## Dev setup
 
