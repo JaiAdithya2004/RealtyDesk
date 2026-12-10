@@ -9,3 +9,6 @@ __pycache__/
 *.egg-info/
 .idea/
 .vscode/
+
+# private real-data files (never commit)
+data/private/

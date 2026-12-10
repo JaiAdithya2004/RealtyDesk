@@ -31,6 +31,7 @@ from sqlalchemy.types import UserDefinedType
 
 from frontdesk.db.enums import (
     ACTIVE_VISIT_STATUSES,
+    DataSource,
     HandoffStatus,
     Lang,
     LeadStatus,
@@ -116,10 +117,12 @@ class Project(Base):
     rera_id: Mapped[str | None] = mapped_column(Text)
     possession_date: Mapped[date | None] = mapped_column(Date)
     as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    data_source: Mapped[str] = mapped_column(Text, server_default=DataSource.SAMPLE.value)
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "id"),
         UniqueConstraint("tenant_id", "name"),
+        CheckConstraint(_in("data_source", DataSource), name="data_source_valid"),
     )
 
 
@@ -138,6 +141,7 @@ class Unit(Base):
     status: Mapped[str] = mapped_column(Text, server_default=UnitStatus.AVAILABLE.value)
     # When this unit's price/status was last confirmed. Drives the stale-data guard.
     as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    data_source: Mapped[str] = mapped_column(Text, server_default=DataSource.SAMPLE.value)
 
     __table_args__ = (
         _tenant_fk("projects", "project_id"),
@@ -146,6 +150,7 @@ class Unit(Base):
         CheckConstraint("price_inr > 0", name="price_positive"),
         CheckConstraint("bhk BETWEEN 1 AND 6", name="bhk_range"),
         CheckConstraint(_in("status", UnitStatus), name="status_valid"),
+        CheckConstraint(_in("data_source", DataSource), name="data_source_valid"),
         Index("ix_units_search", "tenant_id", "status", "bhk", "price_inr"),
     )
 

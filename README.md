@@ -165,3 +165,22 @@ MCP_TOKEN=<staff token> python -m frontdesk.mcp_service --stdio
 
 - **Protected characteristics are never features.** `Prefs`, the weights and the tool arguments contain only property attributes; a test fails if a religion/caste/gender/family/age/name-style field is ever added, and the tool rejects unknown arguments. Locality is used only when the buyer states it.
 - **Offline evaluation** (`python -m frontdesk.recommend`, report in [eval/recommender_report.md](eval/recommender_report.md)) compares random, popularity, content-based, item-based collaborative filtering and a hybrid on **simulated** buyers using P@K, R@K and NDCG@K. The ground truth is synthetic, so this demonstrates the pipeline and method comparison, not real-world performance. CF is an experiment only; new buyers have no history, so production stays content-based.
+
+## Importing a firm's data
+
+```bash
+# 1. validate (dry run, writes nothing)
+python -m frontdesk.importer data/private/firm.csv --tenant <tenant_id> --source brochure
+# 2. import once the report is clean (--with-slots creates visit slots for NEW projects)
+python -m frontdesk.importer data/private/firm.csv --tenant <tenant_id> --apply --with-slots
+```
+
+Template: [data/templates/inventory_template.csv](data/templates/inventory_template.csv). Put real files in `data/private/` (git-ignored).
+
+- Nothing is guessed. A missing required field rejects that row (with its line number); a missing RERA ID is stored as "not on file".
+- Every row carries a `data_source` (`rera_public`, `brochure`, `partner_feed`, `sample_illustrative`). RERA does not publish unit prices, so a price tagged `rera_public` is flagged.
+- Re-importing is safe: it upserts, never deletes (units missing from the file are only counted), and it will not free a unit the system is holding for a visit. Every imported row is re-stamped `as_of`, which drives the stale-data guard.
+
+## Scope
+
+Built: agent, guards, approvals, RAG, MCP server, recommender, evals, API, importer. Planned: React staff dashboard and public chat page, deploy (FastAPI Cloud + Supabase), Langfuse. **Future work** (deliberately out of scope): multi-firm portal/marketplace, self-serve signup, embeddable widget, Redis-backed rate limits and background jobs.

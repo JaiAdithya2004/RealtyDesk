@@ -64,3 +64,13 @@ class HandoffReason(StrEnum):
     USER_REQUEST = "user_request"
     GUARD_FAILURE = "guard_failure"
     OTHER = "other"
+
+
+class DataSource(StrEnum):
+    """Provenance of a project/unit row. Only RERA-published facts are 'real'; unit prices
+    and availability usually are not, so most demo rows are sample_illustrative."""
+
+    RERA_PUBLIC = "rera_public"
+    BROCHURE = "brochure"
+    PARTNER_FEED = "partner_feed"
+    SAMPLE = "sample_illustrative"
