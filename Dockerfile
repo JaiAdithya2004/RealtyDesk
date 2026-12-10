@@ -6,7 +6,8 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH=/opt/venv/bin:$PATH
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-install-project
+RUN uv sync --frozen --extra local --no-install-project
 COPY src ./src
-RUN uv sync --frozen
+RUN uv sync --frozen --extra local
 COPY . .
+CMD ["sh", "-c", "uvicorn frontdesk.asgi:app --host 0.0.0.0 --port ${PORT:-8000}"]

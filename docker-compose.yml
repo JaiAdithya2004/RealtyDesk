@@ -32,7 +32,7 @@ services:
         condition: service_healthy
     profiles: ["dev"]
 
-  # Long-running dev services (profile dev): `docker compose --profile dev up api chat staff`
+  # Long-running dev services (profile dev): `docker compose --profile dev up api`
   api:
     build: .
     working_dir: /app
@@ -45,32 +45,6 @@ services:
     command: uvicorn --factory frontdesk.api.main:create_default_app --host 0.0.0.0 --port 8000
     ports:
       - "8000:8000"
-    profiles: ["dev"]
-
-  chat:
-    build: .
-    working_dir: /app
-    volumes:
-      - .:/app
-    environment:
-      API_URL: http://api:8000
-    command: python -m frontdesk.ui.chat_app
-    ports:
-      - "7860:7860"
-    depends_on: [api]
-    profiles: ["dev"]
-
-  staff:
-    build: .
-    working_dir: /app
-    volumes:
-      - .:/app
-    environment:
-      API_URL: http://api:8000
-    command: streamlit run src/frontdesk/ui/staff_app.py --server.address 0.0.0.0 --server.port 8501 --browser.gatherUsageStats false
-    ports:
-      - "8501:8501"
-    depends_on: [api]
     profiles: ["dev"]
 
 volumes:

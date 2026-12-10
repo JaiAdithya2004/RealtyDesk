@@ -17,6 +17,7 @@ synchronous LangGraph engine and SQLAlchemy sessions want.
 """
 
 import logging
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
@@ -114,7 +115,21 @@ def create_app(
     async def request_context(request: Request, call_next):
         rid = request.headers.get("x-request-id", "")[:64] or uuid.uuid4().hex[:16]
         request.state.rid = rid
+        started = time.perf_counter()
         resp = await call_next(request)
+        # The route template, never the raw path: paths carry conversation ids.
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        if route not in ("/healthz", "/readyz"):
+            log.info(
+                "request",
+                extra={
+                    "rid": rid,
+                    "method": request.method,
+                    "route": route,
+                    "status": resp.status_code,
+                    "ms": round((time.perf_counter() - started) * 1000),
+                },
+            )
         resp.headers["X-Request-ID"] = rid
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Cache-Control"] = "no-store"

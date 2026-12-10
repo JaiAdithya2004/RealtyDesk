@@ -5,8 +5,8 @@
 ```mermaid
 flowchart LR
     subgraph Clients
-      W["Buyer web page<br/>(tenant site / Gradio dev)"]
-      S["Staff console<br/>(Streamlit)"]
+      W["Buyer web page<br/>(React chat page)"]
+      S["Staff console<br/>(React dashboard)"]
     end
     subgraph API["FastAPI (sync, threadpool)"]
       A1["Auth: site key + Origin / staff bearer token"]

@@ -2,13 +2,11 @@
 
 A LangGraph agent that answers unit questions from tool data only, books site visits with human approval, and writes verified lead briefs. English and Hinglish. See [PLAN.md](PLAN.md) for the design and decisions.
 
-**Status:** core build complete (Day 7 of 7). Data layer, tools, LangGraph engine with staff approval and a Postgres checkpointer, guards, Claude adapter, verified lead briefs, FastAPI, Langfuse tracing, Gradio chat, Streamlit staff console, 63-case golden set, 356 tests.
+**Status:** feature complete and tested locally: agent with staff approval, guards, verified lead briefs, FastAPI, React web app, knowledge search, MCP server, recommender, inventory and document import, email notifications, CI.
 
-**Not yet verified live:** the Claude adapter and Langfuse (no credentials were available; both are covered by tests with fakes, and the app fails closed without a model key).
+**Not yet verified live** (covered by tests with fakes or mocks; needs keys): the Claude adapter, Langfuse, Gemini embeddings, Composio email. Not yet deployed.
 
-Docs: [architecture and diagrams](docs/ARCHITECTURE.md) · [demo script](docs/DEMO.md) · [plan and decisions](PLAN.md)
-
-**Next (approved extras, see PLAN.md section 10):** RAG is done; next an MCP server and client, a recommender, then production items (Redis rate limits, background jobs, structured logging).
+Docs: [architecture and diagrams](docs/ARCHITECTURE.md) · [deploy guide](docs/DEPLOY.md) · [demo script](docs/DEMO.md) · [plan and decisions](PLAN.md)
 
 ## Dev setup
 
@@ -73,22 +71,38 @@ docker compose --profile dev run --rm -p 8000:8000 app uvicorn --factory frontde
 | Ops | none | `/healthz`, `/readyz` |
 
 - Approver identity comes from the token, never the request body. Other tenants' records answer 404, not 403.
-- Rate limits (per minute, settings-driven): per IP (applied before auth, so key guessing is throttled), per conversation, per staff token. 429 + `Retry-After`. In-memory sliding window behind a small interface; Redis comes in the production phase.
+- Rate limits (per minute, settings-driven): per IP (applied before auth, so key guessing is throttled), per conversation, per staff token. 429 + `Retry-After`. In-memory sliding window behind a small interface, so limits are per server instance.
 - One error shape (`{"error": {code, message, request_id}}`), `X-Request-ID` on every response, validation errors never echo the submitted values, 500s never leak internals. Interactive docs are disabled unless `ENVIRONMENT=dev`.
 - Two requests on the same conversation are serialised so the transcript cannot interleave.
 - Dev credentials (seed only): site key `dev-site-key-<tenant>`, staff token `dev-staff-token-<tenant>-staff_anita`.
 
-## UIs (thin clients of the API)
+## Web app
+
+React + TypeScript in [web/](web/). It only calls the HTTP API.
 
 ```bash
-docker compose --profile dev up api chat staff     # API :8000, buyer chat :7860, staff console :8501
+docker compose --profile dev up api        # API on :8000
+cd web && npm install && npm run dev       # web app on :3000
 ```
 
-Neither UI imports the engine or the database; they only call the HTTP API through `frontdesk.ui.client`, so either can be replaced or hosted elsewhere. The real buyer page is the tenant's own website calling the same API.
+| Page | For | What it does |
+|---|---|---|
+| `/chat/<site key>` | Buyers | Chat that also picks up staff replies (for example an approval) without the buyer typing. |
+| `/staff` | Sales team | Sign in with a staff token: approvals, leads with verified briefs and transcripts, handoffs, guard events, inventory CSV and document upload. |
 
-- **Buyer chat (Gradio, dev only):** new conversation id per page load, polls the outbox every 3 s so a staff approval appears without the buyer typing, shows a status note while waiting for approval or after a handoff, keeps your text if a send fails.
-- **Staff console (Streamlit):** sign in with a staff token. Tabs: approvals (auto-refresh, optional note, Approve/Reject), handoffs (resolve), leads (table, verified brief, visits, transcript), guard events. Dev tokens: `dev-staff-token-<tenant>-staff_anita`.
-- Without a Claude credential the chat fails closed: the buyer gets the handoff message and a human is notified.
+Without a Claude credential the chat fails closed: the buyer gets the handoff message and a human is notified.
+
+## Adding a firm
+
+```bash
+python -m frontdesk.tenants create <tenant_id> "Firm Name" --origin https://firm.example --contact sales@firm.example --staff "Anita"
+```
+
+Prints the site key and staff token **once** (only hashes are stored). `add-staff`, `disable-staff`, `set-origins`, `rotate-site-key` and `list` manage it afterwards. There is no self-serve signup by design.
+
+## Email notifications (optional)
+
+When a conversation produces a new visit awaiting approval or a new handoff, the firm's contact address gets an email through Composio (Gmail). It is sent by application code after the HTTP response, not by the model: there is no email tool for a buyer's message to trigger. The text is a fixed template with a link to the dashboard and no buyer data. Set `COMPOSIO_API_KEY` and `COMPOSIO_USER_ID` to turn it on.
 
 ## Tracing (Langfuse, optional)
 
@@ -183,7 +197,7 @@ Template: [data/templates/inventory_template.csv](data/templates/inventory_templ
 
 ## Scope
 
-Built: agent, guards, approvals, RAG, MCP server, recommender, evals, API, importer. Planned: React staff dashboard and public chat page, deploy (FastAPI Cloud + Supabase), Langfuse. **Future work** (deliberately out of scope): multi-firm portal/marketplace, self-serve signup, embeddable widget, Redis-backed rate limits and background jobs.
+Deliberately left out: multi-firm portal or marketplace, self-serve signup, embeddable chat widget, Redis-backed rate limits and background job queue.
 
 ## Indexing a firm's documents
 

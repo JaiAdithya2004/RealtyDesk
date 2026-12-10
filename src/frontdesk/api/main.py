@@ -15,6 +15,7 @@ from frontdesk.engine.anthropic_llm import make_llm
 from frontdesk.engine.checkpointer import make_checkpointer
 from frontdesk.engine.graph import Deps
 from frontdesk.engine.service import Engine
+from frontdesk.logs import setup_logging
 from frontdesk.observability import TracedLLM, make_tracer
 from frontdesk.rag.embeddings import get_embedder
 from frontdesk.rag.rerank import FastEmbedReranker
@@ -24,6 +25,7 @@ log = logging.getLogger("frontdesk.api")
 
 def create_default_app():
     cfg = get_settings()
+    setup_logging(json_logs=cfg.environment != "dev")
     tracer = make_tracer(cfg)
     db = make_engine()
     embedder = reranker = None

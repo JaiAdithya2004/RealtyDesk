@@ -110,3 +110,11 @@ Core week (Days 3-7) is unchanged. Additions are phased after it. Security tests
 | E | **Production engineering (items that fit this project)** | Async FastAPI, API auth + rate limiting, structlog, LLM retry/timeouts, integration tests, migrations (done); Redis only for rate limits + embedding cache; `arq` background jobs for lead briefs, hold-expiry sweeper, ingestion. No Kubernetes. |
 
 Engine design note (Day 3): the core graph is synchronous (sync SQLAlchemy + sync PostgresSaver); FastAPI runs it in a threadpool. Async is applied where it pays (API layer, workers, ingestion), not by rewriting the engine.
+
+## 11. Later changes (these override the sections above)
+
+- React web app replaces Gradio and Streamlit.
+- No Redis and no `arq`: rate limits stay in memory, one app, no job queue.
+- Email notifications via Composio (Gmail), sent from code only.
+- Hosting: FastAPI Cloud (API), Supabase (database), Vercel (web app).
+- Dropped: portal or marketplace, self-serve signup. The embeddable widget is future work.
