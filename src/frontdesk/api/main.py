@@ -3,6 +3,7 @@
 uvicorn --factory frontdesk.api.main:create_default_app --host 0.0.0.0 --port 8000
 """
 
+import logging
 from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
@@ -15,17 +16,35 @@ from frontdesk.engine.checkpointer import make_checkpointer
 from frontdesk.engine.graph import Deps
 from frontdesk.engine.service import Engine
 from frontdesk.observability import TracedLLM, make_tracer
+from frontdesk.rag.embeddings import FastEmbedder
+from frontdesk.rag.rerank import FastEmbedReranker
+
+log = logging.getLogger("frontdesk.api")
 
 
 def create_default_app():
     cfg = get_settings()
     tracer = make_tracer(cfg)
     db = make_engine()
+    embedder = reranker = None
+    if cfg.rag_enabled:
+        embedder = FastEmbedder(cfg.embedding_model)
+        try:
+            embedder.embed_query("warm up")  # load the model now, not on the first buyer's request
+        except Exception:
+            log.warning(
+                "embedding model unavailable; knowledge search is keyword-only", exc_info=True
+            )
+            embedder = None
+        if cfg.rag_rerank and embedder is not None:
+            reranker = FastEmbedReranker()
     deps = Deps(
         session_factory=lambda: Session(db),
         llm=TracedLLM(make_llm(cfg), tracer),
         clock=lambda: datetime.now(UTC),
         tracer=tracer,
+        embedder=embedder,
+        reranker=reranker,
     )
     return create_app(
         Engine(deps, make_checkpointer(cfg.database_url, max_size=8)), cfg, tracer=tracer

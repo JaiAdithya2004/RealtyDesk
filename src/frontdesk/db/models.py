@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -21,10 +22,12 @@ from sqlalchemy import (
     MetaData,
     Text,
     UniqueConstraint,
+    cast,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import UserDefinedType
 
 from frontdesk.db.enums import (
     ACTIVE_VISIT_STATUSES,
@@ -313,4 +316,74 @@ class GuardEvent(Base):
         CheckConstraint("stage IN ('pre', 'tool', 'post')", name="stage_valid"),
         CheckConstraint("action IN ('block', 'rewrite', 'handoff', 'flag')", name="action_valid"),
         Index("ix_guard_events_thread", "tenant_id", "thread_id", "created_at"),
+    )
+
+
+# ---------------------------------------------------------------- knowledge base (RAG)
+EMBEDDING_DIM = 384  # must match the embedding model in frontdesk.rag.embeddings
+
+
+class Vector(UserDefinedType):
+    """pgvector column. The extension lives in schema `extensions` (as on Supabase), and
+    every reference is schema-qualified so nothing depends on the connection's search_path."""
+
+    cache_ok = True
+
+    def __init__(self, dim: int) -> None:
+        self.dim = dim
+
+    def get_col_spec(self, **kw) -> str:
+        return f"extensions.vector({self.dim})"
+
+    def bind_processor(self, dialect):
+        return lambda v: None if v is None else "[" + ",".join(f"{x:.7g}" for x in v) + "]"
+
+    def bind_expression(self, bindvalue):
+        return cast(bindvalue, self)
+
+    def result_processor(self, dialect, coltype):
+        return lambda v: None if v is None else [float(x) for x in v.strip("[]").split(",")]
+
+
+class KbDocument(Base):
+    __tablename__ = "kb_documents"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.tenants.tenant_id"))
+    slug: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    project_name: Mapped[str | None] = mapped_column(Text)
+    lang: Mapped[str] = mapped_column(Text, server_default="en")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+    __table_args__ = (UniqueConstraint("tenant_id", "id"), UniqueConstraint("tenant_id", "slug"))
+
+
+class KbChunk(Base):
+    __tablename__ = "kb_chunks"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    document_id: Mapped[int] = mapped_column(BigInteger)
+    section_id: Mapped[str] = mapped_column(Text)
+    part: Mapped[int] = mapped_column(Integer, server_default="0")
+    heading: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    tsv = mapped_column(
+        TSVECTOR,
+        Computed("to_tsvector('simple', coalesce(heading, '') || ' ' || text)", persisted=True),
+    )
+
+    __table_args__ = (
+        _tenant_fk("kb_documents", "document_id"),
+        UniqueConstraint("tenant_id", "document_id", "section_id", "part"),
+        Index("ix_kb_chunks_tsv", "tsv", postgresql_using="gin"),
+        Index(
+            "ix_kb_chunks_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "extensions.vector_cosine_ops"},
+        ),
     )

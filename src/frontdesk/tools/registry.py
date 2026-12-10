@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from frontdesk.tools._common import ToolResult, failure
+from frontdesk.tools.knowledge import search_knowledge_base
 from frontdesk.tools.leads import raise_handoff, save_lead
 from frontdesk.tools.units import get_unit_fact, search_units
 from frontdesk.tools.visits import find_slots, hold_visit
@@ -63,6 +64,12 @@ class SaveLeadArgs(_Args):
     bhk: int | None = None
     locality_pref: str | None = None
     timeline: str | None = None
+
+
+class SearchKnowledgeArgs(_Args):
+    query: str = Field(min_length=2, max_length=300)
+    project_name: str | None = None
+    limit: int = Field(4, ge=1, le=6)
 
 
 class RaiseHandoffArgs(_Args):
@@ -116,6 +123,15 @@ LLM_TOOL_SPECS: dict[str, ToolSpec] = {
             ctx_params=("lead_id",),
         ),
         ToolSpec(
+            "search_knowledge_base",
+            "Search brochures, FAQs and process guides (amenities, parking, pets, possession, "
+            "loans, RERA, visit policy). Returns cited passages. Prices are masked: use "
+            "search_units for prices. answerable=false means nothing relevant was found.",
+            SearchKnowledgeArgs,
+            search_knowledge_base,
+            ctx_params=("embedder", "reranker"),
+        ),
+        ToolSpec(
             "save_lead",
             "Save the buyer's contact details and requirements.",
             SaveLeadArgs,
@@ -150,7 +166,7 @@ def call_tool(
     if spec is None:
         return failure("unknown_tool", f"No such tool: {name!r}"), []
 
-    protected = {"tenant_id", "db", "now", "thread_id", "lead_id"}
+    protected = {"tenant_id", "db", "now", "thread_id", "lead_id", "embedder", "reranker"}
     dropped = sorted(protected & set(raw_args))
     clean = {k: v for k, v in raw_args.items() if k not in protected}
     try:

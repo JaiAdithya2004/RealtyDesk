@@ -2,13 +2,13 @@
 
 A LangGraph agent that answers unit questions from tool data only, books site visits with human approval, and writes verified lead briefs. English and Hinglish. See [PLAN.md](PLAN.md) for the design and decisions.
 
-**Status:** core build complete (Day 7 of 7). Data layer, tools, LangGraph engine with staff approval and a Postgres checkpointer, guards, Claude adapter, verified lead briefs, FastAPI, Langfuse tracing, Gradio chat, Streamlit staff console, 63-case golden set, 330 tests.
+**Status:** core build complete (Day 7 of 7). Data layer, tools, LangGraph engine with staff approval and a Postgres checkpointer, guards, Claude adapter, verified lead briefs, FastAPI, Langfuse tracing, Gradio chat, Streamlit staff console, 63-case golden set, 356 tests.
 
 **Not yet verified live:** the Claude adapter and Langfuse (no credentials were available; both are covered by tests with fakes, and the app fails closed without a model key).
 
 Docs: [architecture and diagrams](docs/ARCHITECTURE.md) · [demo script](docs/DEMO.md) · [plan and decisions](PLAN.md)
 
-**Next (approved extras, see PLAN.md section 10):** RAG over brochures/FAQs, an MCP server and client, a recommender, then production items (Redis rate limits, background jobs, structured logging).
+**Next (approved extras, see PLAN.md section 10):** RAG is done; next an MCP server and client, a recommender, then production items (Redis rate limits, background jobs, structured logging).
 
 ## Dev setup
 
@@ -33,7 +33,7 @@ docker compose --profile dev run --rm app python -m frontdesk.seed
 
 ## Data model (schema `app`)
 
-`tenants`, `projects`, `units`, `slots`, `leads`, `visits`, `lead_briefs`, `handoffs`, `messages`, `guard_events`, `staff_users`.
+`tenants`, `projects`, `units`, `slots`, `leads`, `visits`, `lead_briefs`, `handoffs`, `messages`, `guard_events`, `staff_users`, `kb_documents`, `kb_chunks` (pgvector, in schema `extensions`).
 
 - Every row carries `tenant_id`; cross-table references are composite `(tenant_id, id)` foreign keys, so the database rejects cross-tenant links.
 - Double-booking is blocked by a partial unique index (one live visit per slot).
@@ -105,6 +105,35 @@ docker compose --profile dev run --rm app python -m frontdesk.evals   # scorecar
 It also runs under pytest as a regression gate. Building it found and fixed four real guard defects: UPI ids with an unlisted handle were not redacted, a 16-digit reference was mistaken for an Aadhaar number, and any mention of the word "RERA" was treated as an invented RERA id.
 
 This scores the guards only. Model behaviour (tool choice, tone, Hinglish quality) needs a live run once a Claude credential is set.
+
+## Knowledge search (RAG)
+
+The agent's `search_knowledge_base` tool answers questions about amenities, parking, pets, possession, loans, RERA, visit policy and process from brochures and FAQs (24 synthetic documents, 104 chunks, English + Hinglish).
+
+- **Hybrid retrieval:** Postgres full-text (keywords) and pgvector cosine (meaning) fused with reciprocal rank fusion, all in SQL and tenant-scoped. Embeddings are local (`paraphrase-multilingual-MiniLM-L12-v2`, ONNX via fastembed, about 220 MB, no API key). Without an embedder it degrades to keyword-only.
+- **Citations:** every passage carries "Document › Section"; the agent names the source in plain words.
+- **Prices never come from documents.** Every rupee amount in retrieved text is masked before the model sees it (brochures go stale), so prices can only come from the live units table. A passage that looks like an injected instruction is withheld. When nothing relevant is found the tool says so and the agent hands off instead of guessing.
+- **Optional cross-encoder rerank** (`BAAI/bge-reranker-v2-m3-int8`, `RAG_RERANK=true`), off by default.
+
+```bash
+docker compose --profile dev run --rm app python -m frontdesk.rag             # index into Supabase
+docker compose --profile dev run --rm app python -m frontdesk.rag.evaluate    # eval/rag_report.md (test DB)
+docker compose --profile dev run --rm app python -m frontdesk.rag.evaluate --rerank
+```
+
+**Results** (42 labelled queries, 44% Hinglish/Devanagari, k=4, [eval/rag_report.md](eval/rag_report.md)):
+
+| Method | Recall@4 | MRR | nDCG@4 |
+|---|---|---|---|
+| keyword (Postgres FTS) | 0.83 | 0.75 | 0.74 |
+| dense | 0.84 | 0.86 | 0.82 |
+| **hybrid (default)** | **0.93** | 0.87 | 0.84 |
+| hybrid + rerank | 0.95 | 0.99 | 0.94 |
+
+- Keyword search is strongest on exact names and Hinglish, but misses Devanagari entirely; dense is strongest on English paraphrase; hybrid recovers both.
+- Reranking is a big quality win (MRR 0.87 to 0.99, and it refuses all 4 out-of-scope questions) but costs about **6.8 s per query on CPU** versus **46 ms**, so it is off by default. It would suit a GPU or a hosted reranker.
+- Without the reranker the tool refuses 2 of 4 out-of-scope questions (the Hinglish ones score high on similarity) and wrongly refuses 0 of 38 real ones. The refusal thresholds were tuned on this same small set.
+- **Caveat:** the corpus and the queries were written by the same author, so these numbers are optimistic. They are good for comparing methods and for catching regressions, not a promise about real buyer traffic.
 
 ## Tests
 

@@ -1,0 +1,42 @@
+{"id":"q01","lang":"en","q":"Does Aarav Skyline have a swimming pool?","rel":["aarav-skyline-brochure#amenities","aarav-skyline-faq#faq-pool"]}
+{"id":"q02","lang":"en","q":"Which project has EV charging points in every basement bay?","rel":["aarav-skyline-brochure#parking","aarav-skyline-faq#faq-parking"]}
+{"id":"q03","lang":"en","q":"Are pets allowed in Lakeview Residences?","rel":["lakeview-residences-faq#faq-pets"]}
+{"id":"q04","lang":"en","q":"When will Kaveri Greens be ready for possession?","rel":["kaveri-greens-brochure#construction","kaveri-greens-faq#faq-possession"]}
+{"id":"q05","lang":"en","q":"How far is the nearest school from Kaveri Greens?","rel":["kaveri-greens-brochure#connectivity","kaveri-greens-faq#faq-school"]}
+{"id":"q06","lang":"en","q":"What documents do I need to apply for a home loan?","rel":["home-loan-guide#documents"]}
+{"id":"q07","lang":"en","q":"Can NRIs buy a flat here?","rel":["nri-buyers#nri-eligibility"]}
+{"id":"q08","lang":"en","q":"How do I verify a project's RERA registration?","rel":["rera-explained#check-registration","rera-explained#faq-rera-hinglish"]}
+{"id":"q09","lang":"en","q":"How do I book a site visit?","rel":["visit-policy#booking-visit"]}
+{"id":"q10","lang":"en","q":"What should I carry when I come for the site visit?","rel":["visit-policy#what-to-bring"]}
+{"id":"q11","lang":"en","q":"What are your site visit timings?","rel":["visit-policy#visit-hours"]}
+{"id":"q12","lang":"en","q":"If I cancel my booking will I get a refund?","rel":["cancellation-policy#process","cancellation-policy#what-chat-cannot-do"]}
+{"id":"q13","lang":"en","q":"Which property documents should I ask the developer for before paying anything?","rel":["documents-checklist#property-docs"]}
+{"id":"q14","lang":"en","q":"How big is the clubhouse at Lakeview Residences?","rel":["lakeview-residences-brochure#amenities"]}
+{"id":"q15","lang":"en","q":"How many car parks does a 3 BHK get at Aarav Skyline?","rel":["aarav-skyline-brochure#parking","aarav-skyline-faq#faq-parking"]}
+{"id":"q16","lang":"en","q":"Is there a metro station close to Lakeview Residences?","rel":["lakeview-residences-brochure#connectivity","lakeview-residences-faq#faq-transit"]}
+{"id":"q17","lang":"en","q":"How does a construction-linked payment plan work?","rel":["home-loan-guide#subvention"]}
+{"id":"q18","lang":"en","q":"Can I pay the booking amount through this chat?","rel":["buying-process#booking"]}
+{"id":"q19","lang":"en","q":"How do NRIs make payments?","rel":["nri-buyers#nri-payments"]}
+{"id":"q20","lang":"en","q":"How much of Lakeview Residences has been built so far?","rel":["lakeview-residences-brochure#construction","lakeview-residences-faq#faq-possession"]}
+{"id":"q21","lang":"hinglish","q":"Aarav Skyline mein swimming pool hai kya?","rel":["aarav-skyline-faq#faq-pool","aarav-skyline-brochure#amenities"]}
+{"id":"q22","lang":"hinglish","q":"Kaveri Greens mein pets allowed hain?","rel":["kaveri-greens-faq#faq-pets"]}
+{"id":"q23","lang":"hinglish","q":"Lakeview ka possession kab milega?","rel":["lakeview-residences-faq#faq-possession","lakeview-residences-brochure#construction"]}
+{"id":"q24","lang":"hinglish","q":"Home loan kaise milega?","rel":["home-loan-guide#faq-loan-hinglish","home-loan-guide#eligibility"]}
+{"id":"q25","lang":"hinglish","q":"RERA number kaise check karein?","rel":["rera-explained#faq-rera-hinglish","rera-explained#check-registration"]}
+{"id":"q26","lang":"hinglish","q":"Kaveri Greens mein parking kitni milti hai?","rel":["kaveri-greens-faq#faq-parking","kaveri-greens-brochure#parking"]}
+{"id":"q27","lang":"hinglish","q":"Aarav Skyline se school aur hospital kitna door hai?","rel":["aarav-skyline-faq#faq-school","aarav-skyline-brochure#connectivity"]}
+{"id":"q28","lang":"hinglish","q":"site visit book kaise karein?","rel":["visit-policy#booking-visit"]}
+{"id":"q29","lang":"hinglish","q":"visit reschedule karna hai, kya karun?","rel":["visit-policy#reschedule"]}
+{"id":"q30","lang":"hinglish","q":"NRI ke liye kaun se documents chahiye?","rel":["documents-checklist#nri-docs"]}
+{"id":"q31","lang":"hinglish","q":"Lakeview se metro ya main road kitna door hai?","rel":["lakeview-residences-faq#faq-transit","lakeview-residences-brochure#connectivity"]}
+{"id":"q32","lang":"hinglish","q":"Aarav Skyline mein EV charging hai kya?","rel":["aarav-skyline-faq#faq-parking","aarav-skyline-brochure#parking"]}
+{"id":"q33","lang":"hinglish","q":"booking amount chat mein de sakte hain kya?","rel":["buying-process#booking"]}
+{"id":"q34","lang":"hinglish","q":"booking cancel karein to refund milega?","rel":["cancellation-policy#process","cancellation-policy#what-chat-cannot-do"]}
+{"id":"q35","lang":"hinglish","q":"Kaveri Greens ka clubhouse kitna bada hai?","rel":["kaveri-greens-faq#faq-pool","kaveri-greens-brochure#amenities"]}
+{"id":"q36","lang":"hinglish","q":"ghar kharidne ke steps batao","rel":["buying-process#steps"]}
+{"id":"q37","lang":"hi-deva","q":"होम लोन के लिए कौन से दस्तावेज़ चाहिए?","rel":["home-loan-guide#documents"]}
+{"id":"q38","lang":"hi-deva","q":"साइट विज़िट कैसे बुक करें?","rel":["visit-policy#booking-visit"]}
+{"id":"n01","lang":"en","q":"What is the weather in Pune today?","rel":[]}
+{"id":"n02","lang":"hinglish","q":"mujhe pizza order karna hai","rel":[]}
+{"id":"n03","lang":"en","q":"Who won the cricket match yesterday?","rel":[]}
+{"id":"n04","lang":"hinglish","q":"share market ka aaj ka bhav kya hai","rel":[]}

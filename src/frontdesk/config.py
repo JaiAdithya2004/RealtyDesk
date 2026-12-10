@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     llm_model_fast: str = "claude-haiku-5-5"  # understand / tool planning / reflect
     llm_model_strong: str = "claude-sonnet-5-5"  # buyer-facing text
 
+    # Knowledge search (RAG)
+    embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    rag_rerank: bool = (
+        False  # cross-encoder rerank; enable only if eval/rag_report.md shows it helps
+    )
+    rag_enabled: bool = True  # False -> keyword-only knowledge search, no model download
+
     # API
     max_message_chars: int = 2000
     chat_rate_per_ip: int = 30  # requests / minute

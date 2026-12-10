@@ -3,7 +3,7 @@
 # Supabase; `testdb` is a throwaway local Postgres for migrations and tests.
 services:
   testdb:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: frontdesk_test
@@ -21,6 +21,7 @@ services:
     working_dir: /app
     volumes:
       - .:/app
+      - fastembed_cache:/tmp/fastembed_cache
     env_file:
       - path: .env
         required: false
@@ -37,6 +38,7 @@ services:
     working_dir: /app
     volumes:
       - .:/app
+      - fastembed_cache:/tmp/fastembed_cache
     env_file:
       - path: .env
         required: false
@@ -70,3 +72,7 @@ services:
       - "8501:8501"
     depends_on: [api]
     profiles: ["dev"]
+
+volumes:
+  fastembed_cache:
+    name: fastembed_cache  # downloaded embedding models survive container restarts

@@ -19,6 +19,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.errors import GraphInterrupt
@@ -62,6 +63,8 @@ class Deps:
     max_steps: int = 4
     max_reflect_retries: int = 1
     tracer: Tracer = field(default_factory=NoopTracer)
+    embedder: Any = None  # None -> knowledge search runs keyword-only
+    reranker: Any = None
 
 
 # Only these keys of a node's output are copied into a trace: no free text, no PII.
@@ -242,7 +245,12 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
                 db=s,
                 tenant_id=state["tenant_id"],
                 now=deps.clock(),
-                ctx={"thread_id": state["thread_id"], "lead_id": state.get("lead_id")},
+                ctx={
+                    "thread_id": state["thread_id"],
+                    "lead_id": state.get("lead_id"),
+                    "embedder": deps.embedder,
+                    "reranker": deps.reranker,
+                },
             )
         entry = {
             "tool": d.get("tool"),
