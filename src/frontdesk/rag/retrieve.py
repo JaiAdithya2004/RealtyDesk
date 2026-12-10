@@ -6,6 +6,7 @@ blur; embeddings catch paraphrase and Hinglish phrasing that keywords miss. RRF 
 score calibration between the two. Everything is tenant-scoped in SQL.
 """
 
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
@@ -14,6 +15,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from frontdesk.rag.embeddings import Embedder
+
+log = logging.getLogger("frontdesk.rag")
 
 Mode = Literal["fts", "dense", "hybrid"]
 RRF_K = 60
@@ -123,8 +126,14 @@ def search(
     if mode in ("fts", "hybrid"):
         legs["fts"] = _fts(db, tenant_id, project_name, query_tokens(query), pool)
     if mode in ("dense", "hybrid") and embedder is not None:
-        legs["dense"] = _dense(db, tenant_id, project_name, embedder.embed_query(query), pool)
-        top_sim = float(legs["dense"][0].s) if legs["dense"] else None
+        try:
+            vec = embedder.embed_query(query)
+        except Exception:  # provider down / rate limited: keyword search still answers
+            log.warning("query embedding failed; using keyword search only", exc_info=True)
+            vec = None
+        if vec is not None:
+            legs["dense"] = _dense(db, tenant_id, project_name, vec, pool)
+            top_sim = float(legs["dense"][0].s) if legs["dense"] else None
 
     hits: dict[int, Hit] = {}
     for name, rows in legs.items():

@@ -1,6 +1,6 @@
 """Retrieval evaluation: keyword-only vs dense-only vs hybrid (vs hybrid + rerank).
 
-    python -m frontdesk.rag.evaluate [--embedder fastembed|hash] [--rerank]
+    python -m frontdesk.rag.evaluate [--embedder local|gemini|hash] [--rerank]
 
 Runs against the throwaway test database (migrated and seeded here), so it never touches
 real data. Writes eval/rag_report.md.
@@ -27,7 +27,7 @@ from frontdesk.config import get_settings
 from frontdesk.db.models import Tenant
 from frontdesk.db.session import make_engine
 from frontdesk.rag.corpus import build_corpus
-from frontdesk.rag.embeddings import FastEmbedder, HashEmbedder
+from frontdesk.rag.embeddings import build_embedder
 from frontdesk.rag.ingest import ingest
 from frontdesk.rag.retrieve import search
 from frontdesk.tools.knowledge import search_knowledge_base
@@ -157,10 +157,10 @@ def prepare(embedder) -> tuple[Session, int]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--embedder", choices=["fastembed", "hash"], default="fastembed")
+    ap.add_argument("--embedder", choices=["local", "gemini", "hash"], default="local")
     ap.add_argument("--rerank", action="store_true")
     a = ap.parse_args()
-    emb = FastEmbedder() if a.embedder == "fastembed" else HashEmbedder()
+    emb = build_embedder(a.embedder, get_settings())
     reranker = None
     if a.rerank:
         from frontdesk.rag.rerank import FastEmbedReranker
@@ -172,6 +172,8 @@ def main() -> None:
         evaluate(db, emb, cases, reranker), emb.name + (" + reranker" if reranker else ""), n
     )
     out = REPORT.with_name("rag_report_rerank.md") if reranker else REPORT
+    if a.embedder == "gemini":
+        out = REPORT.with_name("rag_report_gemini.md")
     out.write_text(text, encoding="utf-8")
     print(text)
 

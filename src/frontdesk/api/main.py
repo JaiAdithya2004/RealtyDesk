@@ -16,7 +16,7 @@ from frontdesk.engine.checkpointer import make_checkpointer
 from frontdesk.engine.graph import Deps
 from frontdesk.engine.service import Engine
 from frontdesk.observability import TracedLLM, make_tracer
-from frontdesk.rag.embeddings import FastEmbedder
+from frontdesk.rag.embeddings import get_embedder
 from frontdesk.rag.rerank import FastEmbedReranker
 
 log = logging.getLogger("frontdesk.api")
@@ -28,9 +28,10 @@ def create_default_app():
     db = make_engine()
     embedder = reranker = None
     if cfg.rag_enabled:
-        embedder = FastEmbedder(cfg.embedding_model)
         try:
-            embedder.embed_query("warm up")  # load the model now, not on the first buyer's request
+            embedder = get_embedder(cfg)
+            if cfg.embedding_provider == "local":  # load the model now, not on the first request
+                embedder.embed_query("warm up")
         except Exception:
             log.warning(
                 "embedding model unavailable; knowledge search is keyword-only", exc_info=True

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     llm_model_strong: str = "claude-sonnet-5-5"  # buyer-facing text
 
     # Knowledge search (RAG)
+    embedding_provider: str = "local"  # "local" (fastembed, 512 MB+ RAM) or "gemini" (hosted)
+    gemini_api_key: str = ""
+    gemini_embedding_model: str = "gemini-embedding-2"
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     rag_rerank: bool = (
         False  # cross-encoder rerank; enable only if eval/rag_report.md shows it helps

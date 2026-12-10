@@ -17,6 +17,7 @@ dependencies = [
     "langgraph>=1.3.0",
     "langgraph-checkpoint-postgres>=3.2.1",
     "mcp>=2.3.0",
+    "pypdf>=5.0",
     "psycopg-pool>=3.3.4",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2",

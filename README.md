@@ -184,3 +184,19 @@ Template: [data/templates/inventory_template.csv](data/templates/inventory_templ
 ## Scope
 
 Built: agent, guards, approvals, RAG, MCP server, recommender, evals, API, importer. Planned: React staff dashboard and public chat page, deploy (FastAPI Cloud + Supabase), Langfuse. **Future work** (deliberately out of scope): multi-firm portal/marketplace, self-serve signup, embeddable widget, Redis-backed rate limits and background jobs.
+
+## Indexing a firm's documents
+
+```bash
+# 1. dry run: parses and reports, writes nothing
+python -m frontdesk.rag.files data/private/<firm>/docs --tenant <tenant_id> --project "Project Name"
+# 2. index
+python -m frontdesk.rag.files data/private/<firm>/docs --tenant <tenant_id> --project "Project Name" --apply
+```
+
+- Reads `.md`, `.txt` and `.pdf`. Markdown headings become sections; each PDF page is a section. Image-only (scanned) pages are reported, not OCR'd.
+- Optional front matter in text files sets `title`, `project` and `lang`.
+- Re-running only re-embeds what changed.
+- Prices in documents are masked in answers (prices come only from the live inventory), and instruction-like passages are withheld.
+
+**Embeddings.** `EMBEDDING_PROVIDER=local` (default) or `gemini` (`GEMINI_API_KEY`; `gemini-embedding-2` truncated to 384 dimensions). With Gemini, document text and search queries are sent to Google; phone numbers, emails and ID numbers are stripped from queries first. Re-index after switching provider. If the provider is unavailable at query time, search falls back to keyword-only. Compare quality with `python -m frontdesk.rag.evaluate --embedder gemini` (writes `eval/rag_report_gemini.md`). The Gemini path is covered by mocked tests; it has not yet been run against the live API.

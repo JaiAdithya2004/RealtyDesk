@@ -14,18 +14,18 @@ from frontdesk.config import get_settings
 from frontdesk.db.models import Tenant
 from frontdesk.db.session import make_engine
 from frontdesk.rag.corpus import build_corpus
-from frontdesk.rag.embeddings import FastEmbedder, HashEmbedder
+from frontdesk.rag.embeddings import build_embedder
 from frontdesk.rag.ingest import ingest
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", choices=["real", "test"], default="real")
-    ap.add_argument("--embedder", choices=["fastembed", "hash"], default="fastembed")
+    ap.add_argument("--embedder", choices=["local", "gemini", "hash"], default="local")
     a = ap.parse_args()
     s = get_settings()
     eng = make_engine(s.sqlalchemy_test_url if a.target == "test" else s.sqlalchemy_url)
-    emb = FastEmbedder() if a.embedder == "fastembed" else HashEmbedder()
+    emb = build_embedder(a.embedder, get_settings())
     with Session(eng) as db, db.begin():
         for t in db.query(Tenant).order_by(Tenant.tenant_id):
             stats = ingest(

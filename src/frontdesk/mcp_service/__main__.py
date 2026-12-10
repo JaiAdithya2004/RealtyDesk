@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from frontdesk.config import get_settings
 from frontdesk.db.session import make_engine
 from frontdesk.mcp_service.server import build_server, lookup_principal
-from frontdesk.rag.embeddings import FastEmbedder
+from frontdesk.rag.embeddings import get_embedder
 
 
 def main() -> None:
@@ -33,8 +33,9 @@ def main() -> None:
     embedder = None
     if cfg.rag_enabled:
         try:
-            embedder = FastEmbedder(cfg.embedding_model)
-            embedder.embed_query("warm up")
+            embedder = get_embedder(cfg)
+            if cfg.embedding_provider == "local":
+                embedder.embed_query("warm up")
         except Exception as e:  # keyword-only knowledge search still works
             print(
                 f"embedding model unavailable ({type(e).__name__}); keyword search only",
