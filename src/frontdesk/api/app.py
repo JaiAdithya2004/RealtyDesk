@@ -38,6 +38,7 @@ from frontdesk.api.auth import (
     authenticate_buyer,
     authenticate_staff,
 )
+from frontdesk.api.data_routes import register_data_routes
 from frontdesk.api.ratelimit import RateLimiter, SlidingWindowLimiter
 from frontdesk.config import Settings, get_settings
 from frontdesk.db.models import GuardEvent, Handoff, Lead, Message, Project, Slot, Visit
@@ -527,4 +528,5 @@ def create_app(
             ]
         }
 
+    register_data_routes(app, engine, buyer, staff, db)
     return app

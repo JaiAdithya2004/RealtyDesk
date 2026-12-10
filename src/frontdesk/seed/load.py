@@ -10,6 +10,8 @@ from frontdesk.seed.data import Dataset, build_dataset
 
 # Children first, so FK constraints never block the wipe.
 _WIPE_ORDER = [
+    m.KbChunk,
+    m.KbDocument,
     m.Message,
     m.GuardEvent,
     m.Handoff,
