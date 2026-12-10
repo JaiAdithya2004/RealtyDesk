@@ -1,0 +1,134 @@
+import { useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import { dateTime, inr, label } from "../../format";
+import { Alert, Badge, Button, Card, Empty, PageTitle, useLoad } from "../../ui";
+import type { StaffContext } from "./Shell";
+
+type Lead = {
+  id: number;
+  name: string | null;
+  phone: string | null;
+  bhk: number | null;
+  budget_max_inr: number | null;
+  locality_pref: string | null;
+  status: string;
+  updated_at: string;
+};
+type Brief = { body: string; verified: boolean } | null;
+type Detail = { lead: Lead; visits: { id: number; status: string; project: string; starts_at: string }[]; brief: Brief };
+type Msg = { id: number; role: string; content: string };
+
+export default function Leads() {
+  const { api } = useOutletContext<StaffContext>();
+  const { data, error } = useLoad(() => api.get<{ leads: Lead[] }>("/v1/staff/leads?limit=100"), [api], 30_000);
+  const [selected, setSelected] = useState<number | null>(null);
+  return (
+    <>
+      <PageTitle title="Leads" />
+      {error && <Alert>{error}</Alert>}
+      {data?.leads.length === 0 && <Empty>No leads yet. They appear when buyers chat.</Empty>}
+      <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
+        <ul className="space-y-2">
+          {data?.leads.map((l) => (
+            <li key={l.id}>
+              <button
+                onClick={() => setSelected(l.id)}
+                className={`w-full rounded-xl border bg-white p-3 text-left text-sm ${selected === l.id ? "border-indigo-500 ring-1 ring-indigo-500" : "border-slate-200"}`}
+              >
+                <div className="flex justify-between gap-2">
+                  <span className="font-medium">{l.name ?? "Unnamed buyer"}</span>
+                  <Badge tone={l.status === "handoff" ? "rose" : l.status === "visit_booked" ? "green" : "slate"}>
+                    {label(l.status)}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-slate-500">
+                  {l.bhk ? `${l.bhk} BHK · ` : ""}
+                  {l.budget_max_inr ? `up to ${inr(l.budget_max_inr)}` : "budget unknown"}
+                  {l.locality_pref ? ` · ${l.locality_pref}` : ""}
+                </p>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {selected != null && <LeadDetail key={selected} id={selected} />}
+      </div>
+    </>
+  );
+}
+
+function LeadDetail({ id }: { id: number }) {
+  const { api } = useOutletContext<StaffContext>();
+  const detail = useLoad(() => api.get<Detail>(`/v1/staff/leads/${id}`), [api, id]);
+  const chat = useLoad(() => api.get<{ messages: Msg[] }>(`/v1/staff/leads/${id}/messages`), [api, id]);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const d = detail.data;
+  if (detail.error) return <Alert>{detail.error}</Alert>;
+  if (!d) return <p className="text-sm text-slate-500">Loading…</p>;
+
+  async function makeBrief() {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api.post(`/v1/staff/leads/${id}/brief`, {});
+      await detail.refresh();
+    } catch (e) {
+      setFailure((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <h2 className="font-semibold">{d.lead.name ?? "Unnamed buyer"}</h2>
+        <p className="text-sm text-slate-600">
+          {d.lead.phone ?? "no phone"} · updated {dateTime(d.lead.updated_at)}
+        </p>
+        {d.visits.map((v) => (
+          <p key={v.id} className="mt-2 text-sm">
+            <Badge tone={v.status === "confirmed" ? "green" : "amber"}>{label(v.status)}</Badge> {v.project} —{" "}
+            {dateTime(v.starts_at)}
+          </p>
+        ))}
+      </Card>
+      <Card>
+        <div className="flex items-center justify-between">
+          <h3 className="font-medium">Lead brief</h3>
+          <Button variant="ghost" disabled={busy} onClick={() => void makeBrief()}>
+            {busy ? "Writing…" : d.brief ? "Refresh" : "Generate"}
+          </Button>
+        </div>
+        {failure && (
+          <div className="mt-2">
+            <Alert>{failure}</Alert>
+          </div>
+        )}
+        {d.brief ? (
+          <>
+            <div className="mt-2">
+              <Badge tone={d.brief.verified ? "green" : "amber"}>
+                {d.brief.verified ? "numbers verified" : "check numbers"}
+              </Badge>
+            </div>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{d.brief.body}</p>
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-slate-500">No brief yet.</p>
+        )}
+      </Card>
+      <Card>
+        <h3 className="font-medium">Conversation</h3>
+        <div className="mt-3 max-h-96 space-y-2 overflow-y-auto text-sm">
+          {chat.data?.messages.map((m) => (
+            <p key={m.id}>
+              <span className="mr-2 font-medium capitalize text-slate-500">{m.role}</span>
+              <span className="whitespace-pre-wrap">{m.content}</span>
+            </p>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
