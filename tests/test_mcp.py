@@ -25,6 +25,7 @@ EXPECTED = {
     "get_unit_fact",
     "find_slots",
     "get_project_details",
+    "recommend_units",
     "search_knowledge_base",
 }
 FORBIDDEN = {"tenant_id", "db", "now", "thread_id", "lead_id", "embedder", "reranker", "staff_id"}

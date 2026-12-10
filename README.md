@@ -158,3 +158,10 @@ docker compose --profile dev run --rm -p 8765:8765 app python -m frontdesk.mcp_s
 # stdio, e.g. for Claude Desktop/Code
 MCP_TOKEN=<staff token> python -m frontdesk.mcp_service --stdio
 ```
+
+## Recommender
+
+`recommend_units` ranks available units by fit to what the buyer *stated* (budget 40%, BHK 25%, locality 20%, size 10%, possession 5%; unstated preferences are skipped and weights renormalised). Each result carries a match % and reasons generated from the data (e.g. "₹82 L is within your budget"). It is exposed to the agent and over MCP, read-only and tenant-scoped.
+
+- **Protected characteristics are never features.** `Prefs`, the weights and the tool arguments contain only property attributes; a test fails if a religion/caste/gender/family/age/name-style field is ever added, and the tool rejects unknown arguments. Locality is used only when the buyer states it.
+- **Offline evaluation** (`python -m frontdesk.recommend`, report in [eval/recommender_report.md](eval/recommender_report.md)) compares random, popularity, content-based, item-based collaborative filtering and a hybrid on **simulated** buyers using P@K, R@K and NDCG@K. The ground truth is synthetic, so this demonstrates the pipeline and method comparison, not real-world performance. CF is an experiment only; new buyers have no history, so production stays content-based.

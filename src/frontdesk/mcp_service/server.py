@@ -35,6 +35,7 @@ from frontdesk.api.ratelimit import RateLimiter, SlidingWindowLimiter
 from frontdesk.db.models import StaffUser
 from frontdesk.tools.knowledge import search_knowledge_base
 from frontdesk.tools.projects import get_project_details
+from frontdesk.tools.recommend import recommend_units
 from frontdesk.tools.units import get_unit_fact, search_units
 from frontdesk.tools.visits import find_slots
 
@@ -179,6 +180,22 @@ def build_server(
         return await call(
             find_slots, project_id=project_id, project_name=project_name, from_date=from_date,
             days=days, limit=limit,
+        )  # fmt: skip
+
+    @server.tool(name="recommend_units", annotations=READ_ONLY)
+    async def recommend_units_tool(
+        budget_min_inr: Annotated[int | None, Field(gt=0)] = None,
+        budget_max_inr: Annotated[int | None, Field(gt=0)] = None,
+        bhk: Annotated[int | None, Field(ge=1, le=6)] = None,
+        locality: str | None = None,
+        min_sqft: Annotated[int | None, Field(gt=0)] = None,
+        possession_by: date | None = None,
+        limit: Annotated[int, Field(ge=1, le=10)] = 5,
+    ) -> dict:
+        """Rank available units by fit to the stated budget, BHK, locality, size and possession, with match % and reasons."""
+        return await call(
+            recommend_units, budget_min_inr=budget_min_inr, budget_max_inr=budget_max_inr,
+            bhk=bhk, locality=locality, min_sqft=min_sqft, possession_by=possession_by, limit=limit,
         )  # fmt: skip
 
     @server.tool(name="get_project_details", annotations=READ_ONLY)

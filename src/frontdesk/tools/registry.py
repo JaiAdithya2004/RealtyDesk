@@ -19,6 +19,7 @@ from frontdesk.tools._common import ToolResult, failure
 from frontdesk.tools.knowledge import search_knowledge_base
 from frontdesk.tools.leads import raise_handoff, save_lead
 from frontdesk.tools.projects import get_project_details
+from frontdesk.tools.recommend import recommend_units
 from frontdesk.tools.units import get_unit_fact, search_units
 from frontdesk.tools.visits import find_slots, hold_visit
 
@@ -65,6 +66,16 @@ class SaveLeadArgs(_Args):
     bhk: int | None = None
     locality_pref: str | None = None
     timeline: str | None = None
+
+
+class RecommendUnitsArgs(_Args):
+    budget_min_inr: int | None = Field(None, gt=0)
+    budget_max_inr: int | None = Field(None, gt=0)
+    bhk: int | None = Field(None, ge=1, le=6)
+    locality: str | None = None
+    min_sqft: int | None = Field(None, gt=0)
+    possession_by: date | None = None
+    limit: int = Field(5, ge=1, le=10)
 
 
 class GetProjectDetailsArgs(_Args):
@@ -114,6 +125,14 @@ LLM_TOOL_SPECS: dict[str, ToolSpec] = {
             "possession_date, ...) about a unit, with its as-of time.",
             GetUnitFactArgs,
             get_unit_fact,
+        ),
+        ToolSpec(
+            "recommend_units",
+            "Rank available units by fit to what the buyer stated (budget, BHK, locality, size, "
+            "possession). Returns match % and data-derived reasons. Use when the buyer asks what "
+            "you would suggest; use search_units for exact filters.",
+            RecommendUnitsArgs,
+            recommend_units,
         ),
         ToolSpec(
             "get_project_details",
