@@ -40,7 +40,13 @@ class Settings(BaseSettings):
     # LLM: leave the key empty to use `ant auth login` credentials or ANTHROPIC_API_KEY from the environment.
     anthropic_api_key: str = ""
     llm_model_fast: str = "claude-haiku-5-5"  # understand / tool planning / reflect
-    llm_model_strong: str = "claude-sonnet-5-5"  # buyer-facing text
+    llm_model_strong: str = "claude-haiku-5-5"  # buyer-facing text; sonnet costs 20x more
+    # Spending caps in USD. Over either one, chats go to a person instead of the model.
+    llm_daily_budget_usd: float = 0.50
+    llm_total_budget_usd: float = 4.50
+    # Size limits per model call
+    llm_max_context_chars: int = 24_000  # oldest chat turns are dropped beyond this
+    llm_max_output_tokens: int = 2000
 
     # Knowledge search (RAG)
     embedding_provider: str = "local"  # "local" (fastembed, 512 MB+ RAM) or "gemini" (hosted)

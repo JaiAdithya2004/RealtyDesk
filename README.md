@@ -104,6 +104,16 @@ Prints the site key and staff token **once** (only hashes are stored). `add-staf
 
 When a conversation produces a new visit awaiting approval or a new handoff, the firm's contact address gets an email through Composio (Gmail). It is sent by application code after the HTTP response, not by the model: there is no email tool for a buyer's message to trigger. The text is a fixed template with a link to the dashboard and no buyer data. Set `COMPOSIO_API_KEY` and `COMPOSIO_USER_ID` to turn it on.
 
+## Model cost and spending caps
+
+Both model settings default to Claude Haiku. Every call's token use is priced and stored; once
+`LLM_DAILY_BUDGET_USD` (default 0.50) or `LLM_TOTAL_BUDGET_USD` (default 4.50) is reached, no more
+requests are sent and buyers are handed to a person. `python -m frontdesk.spend` shows what has
+been spent. The figures are estimates from list prices. Scripts under `scripts/` are not counted.
+
+Each call is also size-limited: at most the last 12 messages and `LLM_MAX_CONTEXT_CHARS` (24,000)
+characters go in, oldest dropped first, and at most `LLM_MAX_OUTPUT_TOKENS` (2,000) come out.
+
 ## Tracing (Langfuse, optional)
 
 Set `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` (and `LANGFUSE_HOST` if not EU cloud) to turn it on; without keys tracing is a no-op. One trace per chat turn with a span per graph node and a generation per model call, grouped by conversation (`session_id` = thread id) and tagged by tenant. Phones and emails are masked in payloads; cards, UPI, Aadhaar and PAN are redacted before anything is traced. Each turn also gets scores (`handoff`, `guard_flags`) so handoffs and guard hits can be filtered. Tracing failures never affect a chat. Verify your keys with `python scripts/smoke_langfuse.py`.

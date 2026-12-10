@@ -20,6 +20,7 @@ from sqlalchemy import (
     Index,
     Integer,
     MetaData,
+    Numeric,
     Text,
     UniqueConstraint,
     cast,
@@ -392,3 +393,16 @@ class KbChunk(Base):
             postgresql_ops={"embedding": "extensions.vector_cosine_ops"},
         ),
     )
+
+
+class LlmUsage(Base):
+    """Model spend per day and model. Deployment-wide, so no tenant_id."""
+
+    __tablename__ = "llm_usage"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    model: Mapped[str] = mapped_column(Text, primary_key=True)
+    calls: Mapped[int] = mapped_column(Integer)
+    input_tokens: Mapped[int] = mapped_column(BigInteger)
+    output_tokens: Mapped[int] = mapped_column(BigInteger)
+    cost_usd: Mapped[float] = mapped_column(Numeric(12, 6))

@@ -19,6 +19,7 @@ from frontdesk.logs import setup_logging
 from frontdesk.observability import TracedLLM, make_tracer
 from frontdesk.rag.embeddings import get_embedder
 from frontdesk.rag.rerank import FastEmbedReranker
+from frontdesk.spend import SpendMeter
 
 log = logging.getLogger("frontdesk.api")
 
@@ -41,9 +42,10 @@ def create_default_app():
             embedder = None
         if cfg.rag_rerank and embedder is not None:
             reranker = FastEmbedReranker()
+    meter = SpendMeter(lambda: Session(db), cfg.llm_daily_budget_usd, cfg.llm_total_budget_usd)
     deps = Deps(
         session_factory=lambda: Session(db),
-        llm=TracedLLM(make_llm(cfg), tracer),
+        llm=TracedLLM(make_llm(cfg, meter), tracer),
         clock=lambda: datetime.now(UTC),
         tracer=tracer,
         embedder=embedder,
