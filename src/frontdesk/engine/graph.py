@@ -1,8 +1,11 @@
 """The LangGraph brain.
 
 START -> pre_guards -> understand -> capture_lead -> router
-router -> tool_think <-> tool_act   (step-capped loop)   | compose | handoff | post_guards
-tool_think -> submit_approval (if a visit was held) -> compose
+router -> tool_think <-> tool_act   (step-capped loop)   | handoff | post_guards
+tool_think decides for every message whether a tool is needed, then goes to compose, or:
+  -> submit_approval (if a visit was held or moved) -> compose
+                      with auto_confirm_visits: book it -> post_guards (fixed reply)
+  -> confirm_cancel (if a visit was cancelled) -> post_guards (fixed reply)
 compose -> reflect -> (retry compose once | handoff) -> post_guards -> send
 send -> await_approval (interrupt) -> finalize_visit -> post_guards -> send -> END
 
@@ -25,28 +28,34 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.errors import GraphInterrupt
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from frontdesk.db.models import Slot, Tenant, Visit
+from frontdesk.db.models import Lead, Project, Slot, Tenant, Visit
 from frontdesk.engine import guards, prompts, templates
 from frontdesk.engine.llm import LLM, LLMError, Msg
+from frontdesk.engine.memory import recall
 from frontdesk.engine.schemas import Critique, ToolDecision, Understanding
 from frontdesk.engine.state import AgentState
 from frontdesk.engine.store import add_message, record_guard_event
+from frontdesk.importer.inventory import top_up_visit_slots
 from frontdesk.observability import NoopTracer, Tracer
+from frontdesk.recommend.events import record_tool_use
+from frontdesk.timeutil import IST
 from frontdesk.tools import (
-    LLM_TOOL_SPECS,
     call_tool,
     confirm_visit,
     raise_handoff,
     reject_visit,
     submit_for_approval,
 )
+from frontdesk.tools.my_visits import ACCOUNT_KEY, release_visit
+from frontdesk.visibility import hide
 
-HISTORY_WINDOW = 12
+MOVED_NOTE = "moved by buyer"
+AUTO_APPROVER = "auto"
+MAX_UPCOMING_VISITS = 3  # per buyer, so one chat cannot fill a company's calendar
 LEAD_SLOTS = ("name", "phone", "email", "budget_min_inr", "budget_max_inr", "bhk", "timeline")
-TOOL_INTENTS = {"search_units", "unit_question", "schedule_visit", "knowledge_question"}
 
 # Which violation maps to which handoff reason and fixed reply.
 _BLOCK_REPLY = {
@@ -65,6 +74,13 @@ class Deps:
     tracer: Tracer = field(default_factory=NoopTracer)
     embedder: Any = None  # None -> knowledge search runs keyword-only
     reranker: Any = None
+    # True: a free time on the calendar is booked at once. False: staff approve first.
+    auto_confirm_visits: bool = False
+    history_messages: int = 8  # how much of the chat the model is shown
+    max_upcoming_visits: int = MAX_UPCOMING_VISITS
+    # "always": every drafted reply gets a second model call to check it.
+    # "smart": skip it for replies with no looked-up facts or numbers (greetings, thanks).
+    review: str = "always"
 
 
 # Only these keys of a node's output are copied into a trace: no free text, no PII.
@@ -86,10 +102,39 @@ def _traced(tracer: Tracer, name: str, fn):
     return run
 
 
-def _history(state: AgentState) -> list[Msg]:
-    return [Msg(role=m["role"], content=m["content"]) for m in state.get("messages", [])][
-        -HISTORY_WINDOW:
-    ]
+def _history(state: AgentState, limit: int) -> list[Msg]:
+    return [Msg(role=m["role"], content=m["content"]) for m in state.get("messages", [])][-limit:]
+
+
+_RAW_PRICE = {
+    "price_inr": "price_display",
+    "price_from_inr": "price_from_display",
+    "price_to_inr": "price_to_display",
+}
+
+
+def _slim(value, nested: bool = False):
+    """Drop what the model does not need: nulls, "stale": false, a raw number that
+    already has a display string, and per-row timestamps on fresh data."""
+    if isinstance(value, list):
+        return [_slim(v, True) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for k, v in value.items():
+        if v is None or (k == "stale" and v is False):
+            continue
+        if k in _RAW_PRICE and value.get(_RAW_PRICE[k]):
+            continue
+        if k == "as_of" and nested and not value.get("stale"):
+            continue
+        out[k] = _slim(v, nested or k == "data")
+    return out
+
+
+def _account(state: AgentState) -> str | None:
+    """The signed-in buyer's email, from their session. Never from chat text."""
+    return (state.get("contact") or {}).get("email")
 
 
 def _context(state: AgentState, **extra) -> Msg:
@@ -101,9 +146,13 @@ def _context(state: AgentState, **extra) -> Msg:
         "slots": state.get("slots", {}),
         "tool_results": state.get("tool_results", []),
         "approval": state.get("approval"),
+        "not_shared": state.get("hidden_fields") or [],
+        "returning_buyer": state.get("memory") or None,
         **extra,
     }
-    return Msg(role="user", content="CONTEXT " + json.dumps(ctx, default=str, ensure_ascii=False))
+    ctx = {k: _slim(v) for k, v in ctx.items() if v not in (None, [], {}, "")}
+    body = json.dumps(ctx, default=str, ensure_ascii=False, separators=(",", ":"))
+    return Msg(role="user", content="CONTEXT " + body)
 
 
 def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
@@ -138,6 +187,12 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
                 s.scalar(select(Tenant.banned_claims).where(Tenant.tenant_id == state["tenant_id"]))
                 or []
             )
+            hidden = s.scalar(
+                select(Tenant.hidden_fields).where(Tenant.tenant_id == state["tenant_id"])
+            )
+            memory = recall(
+                s, state["tenant_id"], state["thread_id"], _account(state), deps.clock()
+            )
             for flag in verdict.flags:
                 action = "flag"
                 if flag.startswith(("payment", "sensitive")):
@@ -158,6 +213,7 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
             "reply_key": verdict.reply_key,
             "draft_trusted": verdict.reply_key is not None,
             "banned_claims": banned,
+            "hidden_fields": hidden or [],
             "llm_failed": False,
             "steps": 0,
             "last_decision": {},
@@ -166,6 +222,9 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
             "retries": 0,
             "draft": templates.render(verdict.reply_key, lang) if verdict.reply_key else "",
             "visit_id": None,
+            "replaces_visit_id": None,
+            "cancelled": None,
+            "memory": memory,
             "approval": None,
             "decision": None,
             "status": "ok",
@@ -174,7 +233,9 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
 
     def understand(state: AgentState) -> dict:
         try:
-            u = deps.llm.structured(Understanding, prompts.UNDERSTAND, _history(state))
+            u = deps.llm.structured(
+                Understanding, prompts.understand(), _history(state, deps.history_messages)
+            )
         except LLMError:
             flags = state.get("guard_flags", []) + ["llm_error:understand"]
             return {"llm_failed": True, "guard_flags": flags}
@@ -192,8 +253,11 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         return out
 
     def capture_lead(state: AgentState) -> dict:
-        slots = state.get("slots", {})
+        # A signed-in buyer's details are known already; what they type in chat wins.
+        slots = {**(state.get("contact") or {}), **state.get("slots", {})}
         fields = {k: slots[k] for k in LEAD_SLOTS if slots.get(k) is not None}
+        if slots.get("locality"):
+            fields["locality_pref"] = slots["locality"]
         if not fields:
             return {}
         s, tx = session()
@@ -206,7 +270,10 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
                 now=deps.clock(),
                 ctx={"thread_id": state["thread_id"]},
             )
-        out: dict = {}
+            if res.ok and _account(state):  # lets later chats find this buyer again
+                lead = s.get(Lead, res.data.lead_id)
+                lead.facts = {**(lead.facts or {}), ACCOUNT_KEY: _account(state)}
+        out: dict = {"slots": slots}
         if res.ok:
             out["lead_id"] = res.data.lead_id
         else:
@@ -222,10 +289,12 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
                 "last_decision": {"action": "finish", "reason": "step cap"},
                 "guard_flags": flags,
             }
-        specs = json.dumps([s.schema() for s in LLM_TOOL_SPECS.values()])
+        now = deps.clock().astimezone(IST).strftime("%A %d %B %Y, %H:%M IST")
         try:
             d = deps.llm.structured(
-                ToolDecision, prompts.tool_system(specs), [*_history(state), _context(state)]
+                ToolDecision,
+                prompts.decide(),
+                [*_history(state, deps.history_messages), _context(state, now=now)],
             )
         except LLMError:
             flags = state.get("guard_flags", []) + ["llm_error:tool_think"]
@@ -239,6 +308,8 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         d = state["last_decision"]
         s, tx = session()
         with s, tx:
+            if d.get("tool") == "find_slots":
+                top_up_visit_slots(s, state["tenant_id"], deps.clock())
             res, dropped = call_tool(
                 d.get("tool") or "",
                 d.get("args") or {},
@@ -248,14 +319,18 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
                 ctx={
                     "thread_id": state["thread_id"],
                     "lead_id": state.get("lead_id"),
+                    "account": _account(state),
                     "embedder": deps.embedder,
                     "reranker": deps.reranker,
                 },
             )
+            record_tool_use(
+                s, state["tenant_id"], state["thread_id"], d.get("tool"), d.get("args") or {}, res
+            )
         entry = {
             "tool": d.get("tool"),
             "args": d.get("args") or {},
-            "result": res.model_dump(mode="json"),
+            "result": hide(res.model_dump(mode="json"), state.get("hidden_fields")),
         }
         out: dict = {
             "steps": state.get("steps", 0) + 1,
@@ -270,18 +345,84 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
             )
         if res.ok and d.get("tool") == "save_lead":
             out["lead_id"] = res.data.lead_id
-        if res.ok and d.get("tool") == "hold_visit":
+        if res.ok and d.get("tool") in ("hold_visit", "reschedule_visit"):
             out["visit_id"] = res.data.visit_id
             out["approval"] = "to_submit"
+        if res.ok and d.get("tool") == "reschedule_visit":
+            out["replaces_visit_id"] = res.data.replaces_visit_id
+        if res.ok and d.get("tool") == "cancel_visit":
+            out["cancelled"] = {"project": res.data.project_name, "when": res.data.when}
         return out
 
     def after_think(state: AgentState) -> str:
         d = state.get("last_decision", {})
         if d.get("action") == "call":
             return "tool_act"
-        return "submit_approval" if state.get("approval") == "to_submit" else "compose"
+        if state.get("approval") == "to_submit":
+            return "submit_approval"
+        return "confirm_cancel" if state.get("cancelled") else "compose"
+
+    def confirm_cancel(state: AgentState) -> dict:
+        """Fixed wording, so the model cannot misreport what was cancelled."""
+        return {
+            "draft": templates.render("cancelled_by_you", state.get("lang"), **state["cancelled"]),
+            "draft_trusted": True,
+        }
+
+    def book(state: AgentState) -> dict:
+        """Confirm the held time straight away. The reply is fixed wording, so the model
+        can neither claim a booking that failed nor misstate the time."""
+        tenant, visit_id, now = state["tenant_id"], state["visit_id"], deps.clock()
+        s, tx = session()
+        with s, tx:
+            lead_id, starts, project = s.execute(
+                select(Visit.lead_id, Slot.starts_at, Project.name)
+                .join(Slot, (Slot.tenant_id == Visit.tenant_id) & (Slot.id == Visit.slot_id))
+                .join(
+                    Project,
+                    (Project.tenant_id == Slot.tenant_id) & (Project.id == Slot.project_id),
+                )
+                .where(Visit.tenant_id == tenant, Visit.id == visit_id)
+            ).one()
+            upcoming = s.scalar(
+                select(func.count())
+                .select_from(Visit)
+                .join(Slot, (Slot.tenant_id == Visit.tenant_id) & (Slot.id == Visit.slot_id))
+                .where(
+                    Visit.tenant_id == tenant,
+                    Visit.lead_id == lead_id,
+                    Visit.status == "confirmed",
+                    Slot.starts_at > now,
+                )
+            )
+            res = submit_for_approval(s, tenant, visit_id, now=now)
+            moving = state.get("replaces_visit_id")
+            full = not moving and upcoming >= deps.max_upcoming_visits
+            if res.ok:
+                decide = reject_visit if full else confirm_visit
+                res = decide(s, tenant, visit_id, AUTO_APPROVER, now=now)
+            if res.ok and moving:
+                release_visit(s, tenant, moving, MOVED_NOTE)
+        if not res.ok:
+            entry = {"tool": "book_visit", "args": {}, "result": res.model_dump(mode="json")}
+            return {
+                "approval": None,
+                "visit_id": None,
+                "tool_results": state.get("tool_results", []) + [entry],
+            }
+        key = "too_many_visits" if full else "moved" if moving else "booked"
+        return {
+            "approval": "decided",
+            "status": "ok",
+            "draft_trusted": True,
+            "draft": templates.render(
+                key, state.get("lang"), when=templates.when(starts), project=project
+            ),
+        }
 
     def submit_approval(state: AgentState) -> dict:
+        if deps.auto_confirm_visits:
+            return book(state)
         s, tx = session()
         with s, tx:
             res = submit_for_approval(s, state["tenant_id"], state["visit_id"], now=deps.clock())
@@ -294,11 +435,17 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
             "tool_results": state.get("tool_results", []) + [entry],
         }
 
+    def after_submit(state: AgentState) -> str:
+        return "post_guards" if state.get("approval") == "decided" else "compose"
+
     def compose(state: AgentState) -> dict:
         try:
             draft = deps.llm.text(
-                prompts.COMPOSE,
-                [*_history(state), _context(state, critique=state.get("critique", []))],
+                prompts.reply(),
+                [
+                    *_history(state, deps.history_messages),
+                    _context(state, critique=state.get("critique", [])),
+                ],
             )
         except LLMError:
             flags = state.get("guard_flags", []) + ["llm_error:compose"]
@@ -306,12 +453,20 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         return {"draft": draft, "draft_trusted": False}
 
     def after_compose(state: AgentState) -> str:
-        return "handoff" if state.get("llm_failed") else "reflect"
+        if state.get("llm_failed"):
+            return "handoff"
+        # The code checks in post_guards run on every reply either way.
+        small_talk = not (
+            state.get("tool_results")
+            or state.get("memory")
+            or any(c.isdigit() for c in state["draft"])
+        )
+        return "post_guards" if deps.review == "smart" and small_talk else "reflect"
 
     def reflect(state: AgentState) -> dict:
         try:
             c = deps.llm.structured(
-                Critique, prompts.REFLECT, [_context(state, draft=state["draft"])]
+                Critique, prompts.review(), [_context(state, draft=state["draft"])]
             )
         except LLMError:  # fail closed: an unreviewed draft is never sent
             flags = state.get("guard_flags", []) + ["llm_error:reflect"]
@@ -347,13 +502,23 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         if state.get("draft_trusted"):
             return {}
         user_texts = [m["content"] for m in state.get("messages", []) if m["role"] == "user"]
+        results = state.get("tool_results", [])
+        approval = state.get("approval")
+        # Saying "your visit is booked" is true if we just looked it up and it is.
+        looked_up = any(
+            r.get("tool") == "list_my_visits" and (r["result"].get("data") or {}).get("visits")
+            for r in results
+        )
+        if approval is None and (looked_up or (state.get("memory") or {}).get("upcoming_visits")):
+            approval = "decided"
         violations = guards.post_check(
             state["draft"],
-            state.get("tool_results", []),
-            slots=state.get("slots"),
+            results,
+            # a budget from an earlier chat is something the buyer said, so it may be repeated
+            slots={**(state.get("memory") or {}), **state.get("slots", {})},
             user_texts=user_texts,
             banned_claims=state.get("banned_claims"),
-            approval=state.get("approval"),
+            approval=approval,
         )
         if not violations:
             return {}
@@ -433,6 +598,8 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
                 note=dec.get("note"),
                 now=deps.clock(),
             )
+            if res.ok and dec["approved"] and state.get("replaces_visit_id"):
+                release_visit(s, state["tenant_id"], state["replaces_visit_id"], MOVED_NOTE)
             slot_start = s.scalar(
                 select(Slot.starts_at)
                 .join(Visit, (Visit.tenant_id == Slot.tenant_id) & (Visit.slot_id == Slot.id))
@@ -464,10 +631,8 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
             return "handoff"
         if state.get("guard_action") == "reply":  # e.g. steering refusal: fixed reply, no tools
             return "post_guards"
-        intent = state.get("intent")
-        if intent == "handoff_request":
-            return "handoff"
-        return "tool_think" if intent in TOOL_INTENTS else "compose"
+        # Everything else goes to the agent, which decides for itself whether to use a tool.
+        return "handoff" if state.get("intent") == "handoff_request" else "tool_think"
 
     # ---------------------------------------------------------------- wiring
     g = StateGraph(AgentState)
@@ -476,19 +641,21 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         "tool_think": tool_think, "tool_act": tool_act, "submit_approval": submit_approval,
         "compose": compose, "reflect": reflect, "handoff": handoff, "post_guards": post_guards,
         "send": send, "await_approval": await_approval, "finalize_visit": finalize_visit,
+        "confirm_cancel": confirm_cancel,
     }.items():  # fmt: skip
         g.add_node(name, _traced(deps.tracer, name, fn))
 
     g.add_edge(START, "pre_guards")
     g.add_conditional_edges("pre_guards", after_pre, ["understand", "handoff", "post_guards"])
     g.add_edge("understand", "capture_lead")
+    g.add_conditional_edges("capture_lead", route, ["tool_think", "handoff", "post_guards"])
     g.add_conditional_edges(
-        "capture_lead", route, ["tool_think", "compose", "handoff", "post_guards"]
+        "tool_think", after_think, ["tool_act", "submit_approval", "confirm_cancel", "compose"]
     )
-    g.add_conditional_edges("tool_think", after_think, ["tool_act", "submit_approval", "compose"])
+    g.add_edge("confirm_cancel", "post_guards")
     g.add_edge("tool_act", "tool_think")
-    g.add_edge("submit_approval", "compose")
-    g.add_conditional_edges("compose", after_compose, ["reflect", "handoff"])
+    g.add_conditional_edges("submit_approval", after_submit, ["post_guards", "compose"])
+    g.add_conditional_edges("compose", after_compose, ["reflect", "post_guards", "handoff"])
     g.add_conditional_edges("reflect", after_reflect, ["post_guards", "compose", "handoff"])
     g.add_edge("handoff", "post_guards")
     g.add_edge("post_guards", "send")

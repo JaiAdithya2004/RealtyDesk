@@ -19,7 +19,7 @@ from frontdesk.tools.visits import find_slots
 from tests.conftest import NOW
 
 pytestmark = pytest.mark.db
-T, OTHER = "demo_builder", "demo_broker"
+T, OTHER = "aarav_realty", "kestrel_homes"
 EXPECTED = {
     "search_units",
     "get_unit_fact",

@@ -19,7 +19,7 @@ Seed 7; 397 simulated buyers; 420 units. Mean ± standard error over buyers. Rel
 
 ## Cold start
 
-A brand-new buyer has no interactions, so `cf` and `hybrid` are unavailable and `content` alone serves them (it never uses history, so its numbers above hold for cold start too). That is why the production tool is content-based.
+A brand-new buyer has no interactions, so `cf` and `hybrid` are unavailable and `content` alone serves them (it never uses history, so its numbers above hold for cold start too). The live tool uses a learned model that combines these signals; see [ranker_report.md](ranker_report.md).
 
 ## Fairness
 

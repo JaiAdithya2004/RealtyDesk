@@ -19,7 +19,7 @@ from tests.conftest import NOW
 from tests.test_engine import free_slot_id, script_booking, script_simple
 
 pytestmark = pytest.mark.db
-T, OTHER = "demo_builder", "demo_broker"
+T, OTHER = "aarav_realty", "kestrel_homes"
 BUYER = {"X-Site-Key": f"dev-site-key-{T}", "Origin": "http://localhost:3000"}
 OTHER_BUYER = {"X-Site-Key": f"dev-site-key-{OTHER}"}
 

@@ -32,7 +32,11 @@ from sqlalchemy.types import UserDefinedType
 
 from frontdesk.db.enums import (
     ACTIVE_VISIT_STATUSES,
+    OPEN_FOLLOWUP_STATUSES,
     DataSource,
+    FollowUpMode,
+    FollowUpStatus,
+    FollowUpTrigger,
     HandoffStatus,
     Lang,
     LeadStatus,
@@ -84,9 +88,44 @@ class Tenant(Base):
     banned_claims: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     allowed_origins: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     handoff_contact: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    city: Mapped[str | None] = mapped_column(Text)
+    phone: Mapped[str | None] = mapped_column(Text)
+    # Shown in the public directory, where buyers can start a chat by company id.
+    listed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Details buyers are not shown (see frontdesk.visibility).
+    hidden_fields: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # What the follow-up agent may do for this company: off, draft for staff, or send.
+    followup_mode: Mapped[str] = mapped_column(Text, server_default=FollowUpMode.APPROVAL.value)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
 
-    __table_args__ = (CheckConstraint("staleness_hours > 0", name="staleness_positive"),)
+    __table_args__ = (
+        CheckConstraint("staleness_hours > 0", name="staleness_positive"),
+        CheckConstraint(_in("followup_mode", FollowUpMode), name="followup_mode_valid"),
+    )
+
+
+class Buyer(Base):
+    """A person looking for a home. Platform-wide: one account works with every company."""
+
+    __tablename__ = "buyers"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    email: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    phone: Mapped[str] = mapped_column(Text)
+    password_hash: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+
+class BuyerSession(Base):
+    __tablename__ = "buyer_sessions"
+
+    token_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    buyer_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey(f"{SCHEMA}.buyers.id", ondelete="CASCADE")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class StaffUser(Base):
@@ -195,6 +234,8 @@ class Lead(Base):
     facts: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     status: Mapped[str] = mapped_column(Text, server_default=LeadStatus.NEW.value)
     score: Mapped[int | None] = mapped_column(Integer)
+    # [{"label": ..., "points": ...}] behind `score`, so staff can see why.
+    score_reasons: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
 
@@ -225,6 +266,9 @@ class Visit(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+    # Set when the reminder email goes out, so a reminder is never sent twice.
+    first_reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    second_reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         _tenant_fk("leads", "lead_id"),
@@ -301,6 +345,27 @@ class Message(Base):
     __table_args__ = (
         CheckConstraint(_in("role", MessageRole), name="role_valid"),
         Index("ix_messages_thread", "tenant_id", "thread_id", "id"),
+    )
+
+
+class UnitEvent(Base):
+    """A home was shown to a buyer, asked about, or booked. Trains the ranking model."""
+
+    __tablename__ = "unit_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.tenants.tenant_id"))
+    thread_id: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    unit_id: Mapped[int | None] = mapped_column(BigInteger)
+    project_id: Mapped[int | None] = mapped_column(BigInteger)
+    # For "shown" rows: what the model saw at the time.
+    features: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('shown', 'asked', 'booked')", name="kind_valid"),
+        Index("ix_unit_events_thread", "tenant_id", "thread_id"),
     )
 
 
@@ -406,3 +471,42 @@ class LlmUsage(Base):
     input_tokens: Mapped[int] = mapped_column(BigInteger)
     output_tokens: Mapped[int] = mapped_column(BigInteger)
     cost_usd: Mapped[float] = mapped_column(Numeric(12, 6))
+
+
+class FollowUp(Base):
+    """One decision of the follow-up agent about one lead (a draft, a flag, or a wait)."""
+
+    __tablename__ = "followups"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    lead_id: Mapped[int] = mapped_column(BigInteger)
+    trigger: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    body: Mapped[str | None] = mapped_column(Text)  # the message, when there is one
+    reason: Mapped[str | None] = mapped_column(Text)  # the agent's own explanation
+    # What the agent looked at: [{"tool": ..., "ok": ...}]
+    steps: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    emailed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+    __table_args__ = (
+        _tenant_fk("leads", "lead_id"),
+        UniqueConstraint("tenant_id", "id"),
+        CheckConstraint(_in("trigger", FollowUpTrigger), name="trigger_valid"),
+        CheckConstraint(_in("status", FollowUpStatus), name="status_valid"),
+        Index(
+            "uq_followups_one_open_per_lead",
+            "tenant_id",
+            "lead_id",
+            unique=True,
+            postgresql_where=text(
+                "status IN (" + ", ".join(f"'{s.value}'" for s in OPEN_FOLLOWUP_STATUSES) + ")"
+            ),
+        ),
+        Index("ix_followups_queue", "tenant_id", "status", "created_at"),
+    )

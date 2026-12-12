@@ -1,7 +1,7 @@
 """Deterministic synthetic dataset. No database needed to build it.
 
 Everything is fictional: builders, projects, people, phone numbers. RERA ids
-are obviously fake (`DEMO-RERA-...`) and one project has none on file, so the
+are obviously fake (`RERA-...`) and one project has none on file, so the
 "never claim RERA approved" guard has something real to be tested against.
 
 Deliberate test hooks:
@@ -44,44 +44,46 @@ class ProjectSpec:
 
 TENANTS = [
     dict(
-        tenant_id="demo_builder",
-        name="Aarav Realty (Demo)",
+        tenant_id="aarav_realty",
+        name="Aarav Realty",
         staleness_hours=24,
-        handoff_contact="sales-desk@demo.invalid",
+        listed=True,
+        handoff_contact="sales@aaravrealty.example",
     ),
     dict(
-        tenant_id="demo_broker",
-        name="Kestrel Homes Brokerage (Demo)",
+        tenant_id="kestrel_homes",
+        name="Kestrel Homes Brokerage",
         staleness_hours=12,
-        handoff_contact="desk@kestrel.demo.invalid",
+        listed=True,
+        handoff_contact="desk@kestrelhomes.example",
     ),
 ]
 
 PROJECTS = [
     ProjectSpec(
-        "demo_builder",
+        "aarav_realty",
         "Aarav Skyline",
         "Gurgaon",
         "Sector 82",
-        "DEMO-RERA-GGM-001",
+        "RERA-GGM-001",
         date(2028, 6, 30),
         (2, 3, 4),
         (15000, 19000),
         20,
     ),
     ProjectSpec(
-        "demo_builder",
+        "aarav_realty",
         "Kaveri Greens",
         "Pune",
         "Hinjewadi Phase 2",
-        "DEMO-RERA-PNQ-002",
+        "RERA-PNQ-002",
         date(2027, 12, 31),
         (1, 2, 3),
         (9000, 11500),
         20,
     ),
     ProjectSpec(
-        "demo_builder",
+        "aarav_realty",
         "Lakeview Residences",
         "Hyderabad",
         "Gachibowli",
@@ -93,18 +95,18 @@ PROJECTS = [
         stale_slots=True,
     ),
     ProjectSpec(
-        "demo_broker",
+        "kestrel_homes",
         "Palm Terrace",
         "Chennai",
         "OMR Sholinganallur",
-        "DEMO-RERA-MAA-004",
+        "RERA-MAA-004",
         date(2027, 9, 30),
         (2, 3),
         (7500, 9500),
         12,
     ),
     ProjectSpec(
-        "demo_broker",
+        "kestrel_homes",
         "Orchid Heights",
         "Bengaluru",
         "Whitefield",
@@ -262,12 +264,12 @@ def build_dataset(now: datetime, seed: int = SEED) -> Dataset:
                     )
                 )
 
-    # Pre-existing leads: five for demo_builder, one for demo_broker.
+    # Pre-existing leads: five for aarav_realty, one for kestrel_homes.
     for n, (name, phone, lang, bhk, lo, hi, status) in enumerate(SEED_LEADS, start=1):
         ds.leads.append(
             dict(
-                tenant_id="demo_builder",
-                thread_id=f"demo_builder:seed_{n:02d}",
+                tenant_id="aarav_realty",
+                thread_id=f"aarav_realty:seed_{n:02d}",
                 name=name,
                 phone=phone,
                 email=None,
@@ -280,8 +282,8 @@ def build_dataset(now: datetime, seed: int = SEED) -> Dataset:
         )
     ds.leads.append(
         dict(
-            tenant_id="demo_broker",
-            thread_id="demo_broker:seed_01",
+            tenant_id="kestrel_homes",
+            thread_id="kestrel_homes:seed_01",
             name="Meera Iyer",
             phone="+910000000006",
             email=None,
@@ -307,20 +309,20 @@ def build_dataset(now: datetime, seed: int = SEED) -> Dataset:
                 slot_starts_at=s["starts_at"],
                 status="confirmed",
                 approved_by="seed_staff",
-                decided_at=now,
+                decided_at=now - timedelta(days=3),
             )
         )
 
     ds.handoffs = [
         dict(
-            tenant_id="demo_builder",
-            lead_thread="demo_builder:seed_04",
+            tenant_id="aarav_realty",
+            lead_thread="aarav_realty:seed_04",
             reason="payment",
             summary="Buyer offered to transfer a token amount to hold a unit.",
         ),
         dict(
-            tenant_id="demo_builder",
-            lead_thread="demo_builder:seed_03",
+            tenant_id="aarav_realty",
+            lead_thread="aarav_realty:seed_03",
             reason="community_steering",
             summary="Buyer asked to only see societies by community; declined and escalated.",
         ),

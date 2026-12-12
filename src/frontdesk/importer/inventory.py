@@ -282,6 +282,36 @@ def parse_inventory(text: str, *, today: date, default_source: str | None = None
 
 
 # ------------------------------------------------------------------------- apply
+def top_up_visit_slots(db: Session, tenant_id: str, now: datetime) -> int:
+    """Keep every project's calendar open two weeks ahead."""
+    projects = db.scalars(select(m.Project.id).where(m.Project.tenant_id == tenant_id)).all()
+    return sum(add_visit_slots(db, tenant_id, pid, now) for pid in projects)
+
+
+def add_visit_slots(db: Session, tenant_id: str, project_id: int, now: datetime) -> int:
+    """Open visit times for a project: a few a day for the next two weeks.
+    Times that already exist (free or taken) are left alone."""
+    today = now.astimezone(IST).date()
+    existing = set(
+        db.scalars(
+            select(m.Slot.starts_at).where(
+                m.Slot.tenant_id == tenant_id, m.Slot.project_id == project_id
+            )
+        )
+    )
+    added = 0
+    for d in range(1, SLOT_DAYS + 1):
+        for hh, mm in SLOT_TIMES:
+            start = datetime(*(today + timedelta(days=d)).timetuple()[:3], hh, mm, tzinfo=IST)
+            if start in existing:
+                continue
+            end = start + timedelta(minutes=SLOT_MINUTES)
+            db.add(m.Slot(tenant_id=tenant_id, project_id=project_id, starts_at=start,
+                          ends_at=end, status="free", as_of=now))  # fmt: skip
+            added += 1
+    return added
+
+
 @dataclass
 class Summary:
     projects_created: int = 0
@@ -355,16 +385,8 @@ def apply_inventory(
     )
 
     if with_slots:
-        today = now.astimezone(IST).date()
         for proj in new_projects:
-            for d in range(1, SLOT_DAYS + 1):
-                for hh, mm in SLOT_TIMES:
-                    start = datetime(
-                        *(today + timedelta(days=d)).timetuple()[:3], hh, mm, tzinfo=IST
-                    )
-                    db.add(m.Slot(tenant_id=tenant_id, project_id=proj.id, starts_at=start,
-                                  ends_at=start + timedelta(minutes=SLOT_MINUTES), status="free", as_of=now))  # fmt: skip
-                    s.slots_created += 1
+            s.slots_created += add_visit_slots(db, tenant_id, proj.id, now)
     db.flush()
     return s
 

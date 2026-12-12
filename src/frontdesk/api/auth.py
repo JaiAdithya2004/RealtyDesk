@@ -1,5 +1,9 @@
 """Who is calling?
 
+Buyer from the directory: `X-Company` names a company that chose to be listed, and the
+buyer must be signed in (`X-Buyer-Token`, see api/buyers.py). The same Origin,
+rate-limit and conv_id rules apply as for a site key.
+
 Buyer (public web chat): `X-Site-Key` identifies the tenant. A site key is PUBLIC by
 design (it ships in the page), so it grants almost nothing on its own: the request's
 Origin must be on the tenant's allow-list, every route is rate limited, and a
@@ -26,6 +30,8 @@ class ApiError(Exception):
 @dataclass(frozen=True)
 class BuyerCtx:
     tenant_id: str
+    # Contact details of a signed-in buyer; None on a company's own embedded chat.
+    contact: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -40,16 +46,20 @@ def sha256(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def authenticate_buyer(db: Session, site_key: str | None, origin: str | None) -> BuyerCtx:
-    if not site_key:
+def authenticate_buyer(
+    db: Session, site_key: str | None, origin: str | None, company: str | None = None
+) -> BuyerCtx:
+    found = select(Tenant.tenant_id, Tenant.allowed_origins)
+    if site_key:
+        t = db.execute(found.where(Tenant.site_key_hash == sha256(site_key))).first()
+        if t is None:
+            raise ApiError(401, "invalid_site_key", "Unknown site key.")
+    elif company:
+        t = db.execute(found.where(Tenant.tenant_id == company, Tenant.listed.is_(True))).first()
+        if t is None:
+            raise ApiError(401, "unknown_company", "This company is not listed.")
+    else:
         raise ApiError(401, "invalid_site_key", "Missing X-Site-Key header.")
-    t = db.execute(
-        select(Tenant.tenant_id, Tenant.allowed_origins).where(
-            Tenant.site_key_hash == sha256(site_key)
-        )
-    ).first()
-    if t is None:
-        raise ApiError(401, "invalid_site_key", "Unknown site key.")
     # Browsers always send Origin on cross-origin calls; server-to-server calls omit it.
     if origin is not None and origin not in (t.allowed_origins or []):
         raise ApiError(403, "origin_not_allowed", "This origin may not use this site key.")

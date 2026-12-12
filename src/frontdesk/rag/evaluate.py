@@ -35,7 +35,7 @@ from frontdesk.tools.knowledge import search_knowledge_base
 ROOT = Path(__file__).resolve().parents[3]
 GOLDEN = ROOT / "eval" / "rag_golden.jsonl"
 REPORT = ROOT / "eval" / "rag_report.md"
-TENANT = "demo_builder"
+TENANT = "aarav_realty"
 K = 4
 
 

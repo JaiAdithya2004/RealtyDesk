@@ -1,4 +1,4 @@
-"""Email the sales desk when a buyer needs a human.
+"""Email the sales desk when a visit is booked or cancelled, or a buyer needs a human.
 
 Sending is done by application code, never by the model: there is no email tool in
 the registry, the recipient is the tenant's `handoff_contact`, and the text is a
@@ -17,7 +17,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from frontdesk.config import Settings
-from frontdesk.db.models import Handoff, Lead, Tenant, Visit
+from frontdesk.db.models import Handoff, Lead, Project, Slot, Tenant, Visit
+from frontdesk.engine import templates
+from frontdesk.tools.my_visits import owned_by
 
 log = logging.getLogger("frontdesk.notify")
 COMPOSIO_URL = "https://backend.composio.dev/api/v3.1/tools/execute/GMAIL_SEND_EMAIL"
@@ -85,20 +87,23 @@ def get_notifier(cfg: Settings) -> Notifier:
 # ------------------------------------------------------------- what needs a human
 @dataclass(frozen=True)
 class Waiting:
-    """Items on one conversation that are waiting for staff."""
+    """Items on one conversation that staff should hear about."""
 
     visits: frozenset[int] = frozenset()
     handoffs: frozenset[int] = frozenset()
 
 
-def waiting_on_staff(db: Session, tenant_id: str, thread_id: str) -> Waiting:
+def waiting_on_staff(
+    db: Session, tenant_id: str, thread_id: str, account: str | None = None
+) -> Waiting:
+    """Includes a signed-in buyer's visits from earlier chats, since they can cancel those."""
     visits = db.scalars(
         select(Visit.id)
         .join(Lead, (Lead.tenant_id == Visit.tenant_id) & (Lead.id == Visit.lead_id))
         .where(
             Visit.tenant_id == tenant_id,
-            Lead.thread_id == thread_id,
-            Visit.status == "pending_approval",
+            owned_by(thread_id, account),
+            Visit.status.in_(("pending_approval", "confirmed")),
         )
     ).all()
     handoffs = db.scalars(
@@ -117,7 +122,8 @@ def messages_for(
     """(to, subject, body) for each item that appeared between `before` and `after`."""
     new_visits = sorted(after.visits - before.visits)
     new_handoffs = sorted(after.handoffs - before.handoffs)
-    if not (new_visits or new_handoffs):
+    gone = sorted(before.visits - after.visits)
+    if not (new_visits or new_handoffs or gone):
         return []
     tenant = db.get(Tenant, tenant_id)
     to = (tenant.handoff_contact or "").strip() if tenant else ""
@@ -125,14 +131,47 @@ def messages_for(
         return []
     base = dashboard_url.rstrip("/")
     out = []
+    for vid in gone:
+        status, starts, project = db.execute(
+            select(Visit.status, Slot.starts_at, Project.name)
+            .join(Slot, (Slot.tenant_id == Visit.tenant_id) & (Slot.id == Visit.slot_id))
+            .join(Project, (Project.tenant_id == Slot.tenant_id) & (Project.id == Slot.project_id))
+            .where(Visit.tenant_id == tenant_id, Visit.id == vid)
+        ).one()
+        if status == "cancelled":
+            out.append(
+                (
+                    to,
+                    f"[{tenant.name}] Site visit cancelled: {project}",
+                    f"A buyer cancelled this visit, so the time is free again.\n\n"
+                    f"{project}\n{templates.when(starts)}\n\n"
+                    f"See your calendar: {base}/staff/visits\n",
+                )
+            )
     for vid in new_visits:
+        status, starts, project = db.execute(
+            select(Visit.status, Slot.starts_at, Project.name)
+            .join(Slot, (Slot.tenant_id == Visit.tenant_id) & (Slot.id == Visit.slot_id))
+            .join(Project, (Project.tenant_id == Slot.tenant_id) & (Project.id == Slot.project_id))
+            .where(Visit.tenant_id == tenant_id, Visit.id == vid)
+        ).one()
+        if status == "confirmed":
+            out.append(
+                (
+                    to,
+                    f"[{tenant.name}] Site visit booked: {project}",
+                    f"A site visit was booked.\n\n{project}\n{templates.when(starts)}\n\n"
+                    f"See who is coming: {base}/staff/visits\n",
+                )
+            )
+            continue
         out.append(
             (
                 to,
                 f"[{tenant.name}] Site visit #{vid} needs approval",
                 f"A buyer has asked for a site visit and is waiting for your decision.\n"
                 f"The slot is only held for a limited time.\n\n"
-                f"Review it: {base}/staff\n",
+                f"Review it: {base}/staff/approvals\n",
             )
         )
     for hid in new_handoffs:

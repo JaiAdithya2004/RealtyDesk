@@ -16,6 +16,7 @@ Handlers are sync `def`: FastAPI runs them in its threadpool, which is what the
 synchronous LangGraph engine and SQLAlchemy sessions want.
 """
 
+import asyncio
 import logging
 import time
 import uuid
@@ -39,14 +40,22 @@ from frontdesk.api.auth import (
     authenticate_buyer,
     authenticate_staff,
 )
+from frontdesk.api.buyers import find_account, register_buyer_routes
+from frontdesk.api.company_routes import register_company_routes
 from frontdesk.api.data_routes import register_data_routes
+from frontdesk.api.directory import list_companies
+from frontdesk.api.followup_routes import register_followup_routes
 from frontdesk.api.ratelimit import RateLimiter, SlidingWindowLimiter
+from frontdesk.api.visit_routes import register_visit_routes
 from frontdesk.config import Settings, get_settings
 from frontdesk.db.models import GuardEvent, Handoff, Lead, Message, Project, Slot, Visit
 from frontdesk.engine.brief import build_brief, latest_brief
 from frontdesk.engine.service import Engine
+from frontdesk.followups.runner import run_cycle
 from frontdesk.notify import Notifier, get_notifier, messages_for, waiting_on_staff
 from frontdesk.observability import NoopTracer
+from frontdesk.reminders import send_due_reminders
+from frontdesk.scoring import band
 
 log = logging.getLogger("frontdesk.api")
 BUYER_VISIBLE_ROLES = ("buyer", "agent", "staff")
@@ -87,9 +96,38 @@ def create_app(
     factory = engine.deps.session_factory
     prod = cfg.environment != "dev"
 
+    async def remind_loop():
+        while True:
+            await asyncio.sleep(cfg.reminder_check_seconds)
+            try:
+                await asyncio.to_thread(
+                    send_due_reminders, factory, notifier, cfg, engine.deps.clock()
+                )
+            except Exception:  # a bad check must never stop the next one
+                log.warning("reminder check failed", exc_info=True)
+
+    async def followup_loop():
+        while True:
+            await asyncio.sleep(cfg.followup_check_seconds)
+            try:
+                stats = await asyncio.to_thread(
+                    run_cycle, engine.deps, notifier, cfg, engine.deps.clock()
+                )
+                if stats:
+                    log.info("follow-up check: %s", dict(stats))
+            except Exception:
+                log.warning("follow-up check failed", exc_info=True)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        loops = []
+        if notifier.enabled and cfg.reminders_enabled:
+            loops.append(asyncio.create_task(remind_loop()))
+        if cfg.followups_enabled:
+            loops.append(asyncio.create_task(followup_loop()))
         yield
+        for task in loops:
+            task.cancel()
         tracer.flush()
 
     app = FastAPI(
@@ -106,7 +144,14 @@ def create_app(
         CORSMiddleware,
         allow_origin_regex=".*",
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Site-Key", "Authorization", "X-Request-ID"],
+        allow_headers=[
+            "Content-Type",
+            "X-Site-Key",
+            "X-Company",
+            "X-Buyer-Token",
+            "Authorization",
+            "X-Request-ID",
+        ],
         expose_headers=["X-Request-ID", "Retry-After"],
         max_age=600,
     )
@@ -196,12 +241,21 @@ def create_app(
         request: Request,
         s: Session = Depends(db),
         x_site_key: str | None = Header(None),
+        x_company: str | None = Header(None),
+        x_buyer_token: str | None = Header(None),
         origin: str | None = Header(None),
     ) -> BuyerCtx:
         throttle(
             f"ip:{client_ip(request)}", cfg.chat_rate_per_ip
         )  # before auth: slows key guessing
-        return authenticate_buyer(s, x_site_key, origin)
+        ctx = authenticate_buyer(s, x_site_key, origin, x_company)
+        if x_site_key:
+            return ctx
+        account = find_account(s, x_buyer_token, engine.deps.clock())
+        if account is None:
+            raise ApiError(401, "sign_in_required", "Sign in to chat with this company.")
+        contact = {"name": account.name, "phone": account.phone, "email": account.email}
+        return BuyerCtx(ctx.tenant_id, contact)
 
     def staff(
         request: Request,
@@ -227,24 +281,37 @@ def create_app(
         return {"status": "ready"}
 
     # ----------------------------------------------------------- notifications
-    def waiting(tenant_id: str, thread_id: str):
+    def waiting(tenant_id: str, thread_id: str, account: str | None):
         """None when email is off, so no extra queries run."""
         if not notifier.enabled:
             return None
         with factory() as s:
-            return waiting_on_staff(s, tenant_id, thread_id)
+            return waiting_on_staff(s, tenant_id, thread_id, account)
 
-    def queue_emails(tasks: BackgroundTasks, tenant_id: str, thread_id: str, before) -> None:
+    def queue_emails(
+        tasks: BackgroundTasks, tenant_id: str, thread_id: str, account: str | None, before
+    ) -> None:
         """Sent after the response, so a slow mail provider never delays the buyer."""
         try:
             with factory() as s:
-                after = waiting_on_staff(s, tenant_id, thread_id)
+                after = waiting_on_staff(s, tenant_id, thread_id, account)
                 emails = messages_for(s, tenant_id, before, after, cfg.dashboard_url)
         except Exception:
             log.warning("could not prepare notification email", exc_info=True)
             return
         for to, subject, text_body in emails:
             tasks.add_task(notifier.send, to, subject, text_body)
+
+    # ---------------------------------------------------------------- public
+    @app.get("/v1/directory")
+    def directory(
+        request: Request,
+        s: Session = Depends(db),
+        x_buyer_token: str | None = Header(None),
+    ):
+        throttle(f"dir:{client_ip(request)}", cfg.chat_rate_per_ip * 2)
+        signed_in = find_account(s, x_buyer_token, engine.deps.clock()) is not None
+        return {"signed_in": signed_in, "companies": list_companies(s, full=signed_in)}
 
     # ----------------------------------------------------------------- buyer
     @app.post("/v1/chat")
@@ -258,12 +325,15 @@ def create_app(
         throttle(f"conv:{ctx.tenant_id}:{body.conv_id}", cfg.chat_rate_per_conversation)
         try:
             tid = engine.thread_id(ctx.tenant_id, body.conv_id)
-            before = waiting(ctx.tenant_id, tid)
-            r = engine.handle_message(ctx.tenant_id, body.conv_id, body.message)
+            account = (ctx.contact or {}).get("email")
+            before = waiting(ctx.tenant_id, tid, account)
+            r = engine.handle_message(
+                ctx.tenant_id, body.conv_id, body.message, contact=ctx.contact
+            )
         except ValueError as e:
             raise ApiError(400, "invalid_request", str(e)) from None
         if before is not None:
-            queue_emails(tasks, ctx.tenant_id, tid, before)
+            queue_emails(tasks, ctx.tenant_id, tid, account, before)
         with factory() as s:
             last = s.scalar(
                 select(Message.id)
@@ -336,6 +406,9 @@ def create_app(
             "locality_pref": ld.locality_pref,
             "timeline": ld.timeline,
             "status": ld.status,
+            "score": ld.score,
+            "band": band(ld.score),
+            "score_reasons": ld.score_reasons or [],
             "thread_id": ld.thread_id,
             "updated_at": _iso(ld.updated_at),
         }
@@ -352,13 +425,17 @@ def create_app(
     def leads(
         status: str | None = Query(None, max_length=32),
         limit: int = Query(50, ge=1, le=200),
+        sort: str = Query("recent", pattern="^(recent|score)$"),
         ctx: StaffCtx = Depends(staff),
         s: Session = Depends(db),
     ):
         q = select(Lead).where(Lead.tenant_id == ctx.tenant_id)
         if status:
             q = q.where(Lead.status == status)
-        rows = s.scalars(q.order_by(Lead.updated_at.desc(), Lead.id.desc()).limit(limit)).all()
+        order = [Lead.updated_at.desc(), Lead.id.desc()]
+        if sort == "score":
+            order = [Lead.score.desc().nulls_last(), *order]
+        rows = s.scalars(q.order_by(*order).limit(limit)).all()
         return {"leads": [lead_row(r) for r in rows]}
 
     @app.get("/v1/staff/leads/{lead_id}")
@@ -571,4 +648,8 @@ def create_app(
         }
 
     register_data_routes(app, engine, buyer, staff, db)
+    register_company_routes(app, engine, staff, db)
+    register_visit_routes(app, engine, staff, db)
+    register_followup_routes(app, engine, staff, db, notifier, cfg)
+    register_buyer_routes(app, engine, db, throttle, client_ip)
     return app

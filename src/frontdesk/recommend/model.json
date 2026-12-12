@@ -1,0 +1,14 @@
+{
+  "trained_on": "simulated buyers, 72516 examples",
+  "bias": -5.20156,
+  "weights": {
+    "formula_score": 2.66533,
+    "budget_fit": -0.2741,
+    "bhk_fit": 2.02328,
+    "locality_fit": 2.01588,
+    "price_position": 0.9061,
+    "price_position_sq": -1.57978,
+    "over_budget": -0.82338,
+    "similar_buyers": 3.11114
+  }
+}

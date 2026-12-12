@@ -21,7 +21,7 @@ from frontdesk.engine.schemas import Critique, Slots, ToolDecision, Understandin
 from frontdesk.engine.service import Engine
 from frontdesk.seed import load
 
-T = "demo_builder"
+T = "aarav_realty"
 
 
 def main() -> None:

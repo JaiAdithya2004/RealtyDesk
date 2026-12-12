@@ -1,8 +1,8 @@
 # Demo script (about 5 minutes)
 
 Setup: `docker compose --profile dev up api`, then `cd web && npm run dev`. Open
-the buyer chat at http://localhost:3000/chat/dev-site-key-demo_builder and the staff
-dashboard at http://localhost:3000/staff (token `dev-staff-token-demo_builder-staff_anita`).
+the buyer chat at http://localhost:3000/chat/dev-site-key-aarav_realty and the staff
+dashboard at http://localhost:3000/staff (token `dev-staff-token-aarav_realty-staff_anita`).
 
 ## Part 1: works without any Claude credential (guards reply before any model call)
 

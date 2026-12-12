@@ -84,7 +84,7 @@ class Meter:
         if self.blocked:
             raise LLMError("daily model budget reached")
 
-    def record(self, *a):
+    def record(self, *a, **cache):
         self.records.append(a)
 
 

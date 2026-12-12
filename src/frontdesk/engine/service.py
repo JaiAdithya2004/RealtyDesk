@@ -8,6 +8,7 @@ is paused for staff approval, new buyer messages do NOT restart the graph (that
 would orphan the pending approval); they get a fixed status reply instead.
 """
 
+import logging
 import re
 import threading
 import zlib
@@ -20,7 +21,9 @@ from frontdesk.db.models import Tenant
 from frontdesk.engine import guards, templates
 from frontdesk.engine.graph import Deps, build_graph
 from frontdesk.engine.store import add_message
+from frontdesk.scoring import refresh_score
 
+log = logging.getLogger("frontdesk.engine")
 _CONV_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -62,6 +65,14 @@ class Engine:
             if s.scalar(select(Tenant.tenant_id).where(Tenant.tenant_id == tenant_id)) is None:
                 raise ValueError(f"unknown tenant {tenant_id!r}")
 
+    def _rescore(self, tenant_id: str, thread_id: str) -> None:
+        """Keep the lead's score current. Never lets a scoring problem break the chat."""
+        try:
+            with self.deps.session_factory() as s, s.begin():
+                refresh_score(s, tenant_id, thread_id)
+        except Exception:
+            log.warning("could not update lead score", exc_info=True)
+
     def pending_interrupt(self, thread_id: str) -> dict | None:
         snap = self.graph.get_state(self._cfg(thread_id))
         for task in snap.tasks:
@@ -80,7 +91,9 @@ class Engine:
         )
 
     # ------------------------------------------------------------ buyer
-    def handle_message(self, tenant_id: str, conv_id: str, text: str) -> TurnResult:
+    def handle_message(
+        self, tenant_id: str, conv_id: str, text: str, *, contact: dict | None = None
+    ) -> TurnResult:
         self._require_tenant(tenant_id)
         tid = self.thread_id(tenant_id, conv_id)
         text = (text or "").strip()
@@ -104,11 +117,13 @@ class Engine:
                         "thread_id": tid,
                         "user_text": clean,
                         "sensitive": sensitive,
+                        "contact": contact or {},
                     },
                     self._cfg(tid),
                 )
                 result = self._result(tid)
             h.update(output={"status": result.status, "flags": result.flags})
+            self._rescore(tenant_id, tid)
             # Scores make turns filterable in Langfuse (e.g. every handoff or guard hit).
             self.deps.tracer.score("handoff", 1.0 if result.status == "handoff" else 0.0)
             self.deps.tracer.score("guard_flags", float(len(result.flags)))
@@ -157,4 +172,5 @@ class Engine:
             self.graph.invoke(Command(resume=decision), self._cfg(thread_id))
             result = self._result(thread_id)
             h.update(output={"status": result.status})
+            self._rescore(tenant_id, thread_id)
             return result

@@ -1,20 +1,9 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { dateTime, label } from "../../format";
-import { Alert, Badge, Button, Card, Empty, PageTitle, useLoad } from "../../ui";
+import { Alert, Button, Card, Empty, PageTitle, useLoad } from "../../ui";
 import type { StaffContext } from "./Shell";
 
-type Project = {
-  id: number;
-  name: string;
-  locality: string;
-  city: string;
-  rera_id: string | null;
-  data_source: string;
-  as_of: string;
-  units: number;
-  available: number;
-};
 type Doc = { slug: string; title: string; project: string | null; chunks: number; updated_at: string };
 type Report = {
   rows_read: number;
@@ -46,37 +35,13 @@ function toBase64(file: File): Promise<string> {
 
 export default function Data() {
   const { api } = useOutletContext<StaffContext>();
-  const projects = useLoad(() => api.get<{ projects: Project[] }>("/v1/staff/inventory"), [api]);
   const docs = useLoad(() => api.get<{ documents: Doc[] }>("/v1/staff/documents"), [api]);
   return (
     <>
-      <PageTitle title="Your data" hint="Files are checked first. Nothing changes until you confirm." />
+      <PageTitle title="Uploads" hint="Files are checked first. Nothing changes until you confirm." />
       <div className="grid gap-4 xl:grid-cols-2">
-        <InventoryUpload onDone={projects.refresh} />
+        <InventoryUpload />
         <DocumentUpload onDone={docs.refresh} />
-      </div>
-
-      <h2 className="mb-2 mt-8 font-semibold">Projects</h2>
-      {projects.error && <Alert>{projects.error}</Alert>}
-      {projects.data?.projects.length === 0 && <Empty>No projects yet. Upload an inventory CSV.</Empty>}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {projects.data?.projects.map((p) => (
-          <Card key={p.id}>
-            <p className="font-medium">{p.name}</p>
-            <p className="text-sm text-slate-600">
-              {p.locality}, {p.city}
-            </p>
-            <p className="mt-1 text-sm">
-              {p.available} available of {p.units} units
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              RERA: {p.rera_id ?? "not on file"} · updated {dateTime(p.as_of)}
-            </p>
-            <div className="mt-2">
-              <Badge tone={p.data_source === "sample_illustrative" ? "amber" : "slate"}>{label(p.data_source)}</Badge>
-            </div>
-          </Card>
-        ))}
       </div>
 
       <h2 className="mb-2 mt-8 font-semibold">Documents</h2>
@@ -97,7 +62,7 @@ export default function Data() {
   );
 }
 
-function InventoryUpload({ onDone }: { onDone: () => Promise<void> }) {
+function InventoryUpload() {
   const { api } = useOutletContext<StaffContext>();
   const [csv, setCsv] = useState<string | null>(null);
   const [source, setSource] = useState("brochure");
@@ -110,7 +75,6 @@ function InventoryUpload({ onDone }: { onDone: () => Promise<void> }) {
     setError(null);
     try {
       setReport(await api.post<Report>("/v1/staff/inventory/import", { csv: text, apply, source: src }));
-      if (apply) await onDone();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -177,7 +141,10 @@ function InventoryUpload({ onDone }: { onDone: () => Promise<void> }) {
           )}
           {report.applied ? (
             <Alert tone="green">
-              Imported: {report.applied.units_created} new, {report.applied.units_updated} changed units.
+              Imported: {report.applied.units_created} new, {report.applied.units_updated} changed units.{" "}
+              <Link to="/staff/listings" className="font-semibold underline">
+                See your listings
+              </Link>
             </Alert>
           ) : (
             <Button disabled={busy || report.errors > 0 || !csv} onClick={() => csv && void run(csv, true)}>

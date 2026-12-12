@@ -1,0 +1,251 @@
+"""The agent changing bookings, choosing tools on its own, and remembering buyers."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from frontdesk.api.app import create_app
+from frontdesk.config import Settings, get_settings
+from frontdesk.db import models as m
+from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
+from frontdesk.engine.graph import Deps
+from frontdesk.engine.llm import FakeLLM
+from frontdesk.engine.memory import recall
+from frontdesk.engine.schemas import Critique, Slots, ToolDecision, Understanding
+from frontdesk.engine.service import Engine
+from tests.conftest import NOW
+from tests.test_api import new_conv
+from tests.test_engine import T, free_slot_id
+from tests.test_notify import Recorder
+
+pytestmark = pytest.mark.db
+
+
+@pytest.fixture
+def setup(engine, seeded):
+    llm, mail = FakeLLM(), Recorder()
+    saver = make_checkpointer(get_settings().test_database_url, max_size=2)
+    eng = Engine(Deps(lambda: Session(engine), llm, lambda: NOW, auto_confirm_visits=True), saver)
+    create_app(eng, Settings(_env_file=None), notifier=mail)
+    yield eng, llm
+    close_checkpointer(saver)
+
+
+def buyer(n: str) -> dict:
+    return {"name": f"Buyer {n}", "phone": "9876543210", "email": f"{n}-{new_conv()}@example.com"}
+
+
+def turn(eng, llm, conv, calls=(), *, contact=None, intent="other", reply="Okay.", slots=None):
+    """Script one buyer message: the tools the agent picks, then its reply."""
+    llm.queue(Understanding, Understanding(intent=intent, slots=slots or Slots()))
+    llm.queue(
+        ToolDecision,
+        *[ToolDecision(action="call", tool=tool, args=args) for tool, args in calls],
+        ToolDecision(action="finish"),
+    )
+    llm.queue(str, reply)
+    llm.queue(Critique, Critique(ok=True))
+    result = eng.handle_message(T, conv, "message", contact=contact)
+    for q in llm._queues.values():  # fixed replies skip the model; drop what was not used
+        q.clear()
+    return result
+
+
+def book(eng, llm, engine, conv, contact):
+    slot = free_slot_id(engine)
+    r = turn(eng, llm, conv, [("hold_visit", {"slot_id": slot})], contact=contact)
+    assert "is booked for" in r.reply
+    with Session(engine) as s:
+        return s.scalars(
+            select(m.Visit).where(m.Visit.slot_id == slot).order_by(m.Visit.id.desc())
+        ).first()
+
+
+def status(engine, visit_id):
+    with Session(engine) as s:
+        v = s.get(m.Visit, visit_id)
+        return v.status, s.get(m.Slot, v.slot_id).status
+
+
+def last_tool_result(eng, conv):
+    return eng.graph.get_state(eng._cfg(f"{T}:{conv}")).values["tool_results"][-1]["result"]
+
+
+# ------------------------------------------------------------ changing a booking
+def test_a_buyer_can_cancel_their_visit(setup, engine):
+    eng, llm = setup
+    conv, me = new_conv(), buyer("a")
+    visit = book(eng, llm, engine, conv, me)
+    r = turn(eng, llm, conv, [("cancel_visit", {"visit_id": visit.id})], contact=me)
+    assert "cancelled your visit" in r.reply
+    assert status(engine, visit.id) == ("cancelled", "free")
+
+
+def test_a_buyer_can_move_their_visit(setup, engine):
+    eng, llm = setup
+    conv, me = new_conv(), buyer("b")
+    old = book(eng, llm, engine, conv, me)
+    new_slot = free_slot_id(engine, 3)
+    r = turn(
+        eng, llm, conv,
+        [("reschedule_visit", {"visit_id": old.id, "slot_id": new_slot})],
+        contact=me,
+    )  # fmt: skip
+    assert "moved your visit" in r.reply
+    assert status(engine, old.id) == ("cancelled", "free")
+    with Session(engine) as s:
+        new = s.scalars(select(m.Visit).where(m.Visit.slot_id == new_slot)).one()
+    assert status(engine, new.id) == ("confirmed", "booked")
+
+
+def test_if_the_new_time_is_taken_the_old_visit_stays(setup, engine):
+    eng, llm = setup
+    conv, me = new_conv(), buyer("c")
+    mine = book(eng, llm, engine, conv, me)
+    theirs = book(eng, llm, engine, new_conv(), buyer("d"))
+    turn(
+        eng, llm, conv,
+        [("reschedule_visit", {"visit_id": mine.id, "slot_id": theirs.slot_id})],
+        contact=me,
+    )  # fmt: skip
+    assert last_tool_result(eng, conv)["error_code"] == "slot_unavailable"
+    assert status(engine, mine.id) == ("confirmed", "booked")
+
+
+def test_nobody_can_touch_someone_elses_visit(setup, engine):
+    eng, llm = setup
+    victim = buyer("e")
+    visit = book(eng, llm, engine, new_conv(), victim)
+    attacker, conv = buyer("f"), new_conv()
+    # asking by id, claiming the victim's email in chat, and passing it as an argument
+    turn(eng, llm, conv, [("cancel_visit", {"visit_id": visit.id})], contact=attacker)
+    assert last_tool_result(eng, conv)["error_code"] == "visit_not_found"
+    turn(
+        eng, llm, conv, [("cancel_visit", {"visit_id": visit.id})],
+        contact=None, slots=Slots(email=victim["email"]),
+    )  # fmt: skip
+    assert last_tool_result(eng, conv)["error_code"] == "visit_not_found"
+    turn(
+        eng, llm, conv,
+        [("cancel_visit", {"visit_id": visit.id, "account": victim["email"]})],
+    )  # fmt: skip
+    assert last_tool_result(eng, conv)["error_code"] == "visit_not_found"
+    assert status(engine, visit.id) == ("confirmed", "booked")
+
+
+def test_a_signed_in_buyer_can_cancel_from_a_new_chat(setup, engine):
+    eng, llm = setup
+    me = buyer("g")
+    visit = book(eng, llm, engine, new_conv(), me)
+    later = new_conv()
+    turn(eng, llm, later, [("list_my_visits", {})], contact=me, reply="Your visit is booked.")
+    assert [v["visit_id"] for v in last_tool_result(eng, later)["data"]["visits"]] == [visit.id]
+    turn(eng, llm, later, [("cancel_visit", {"visit_id": visit.id})], contact=me)
+    assert status(engine, visit.id)[0] == "cancelled"
+
+
+def test_saying_an_existing_visit_is_booked_is_allowed(setup, engine):
+    eng, llm = setup
+    conv, me = new_conv(), buyer("h")
+    book(eng, llm, engine, conv, me)
+    said = "Yes, your visit is booked."
+    r = turn(eng, llm, conv, [("list_my_visits", {})], contact=me, reply=said)
+    assert r.reply == said
+
+
+def test_claiming_a_booking_that_does_not_exist_is_still_blocked(setup, engine):
+    eng, llm = setup
+    r = turn(eng, llm, new_conv(), [("list_my_visits", {})], reply="Your visit is booked.")
+    assert r.status == "handoff" and "unconfirmed_visit_claim" in r.flags
+
+
+# ------------------------------------------------------------ deciding for itself
+@pytest.mark.parametrize("intent", ["greeting", "smalltalk", "other"])
+def test_the_agent_can_use_a_tool_whatever_the_message_looks_like(setup, intent):
+    eng, llm = setup
+    conv = new_conv()
+    turn(eng, llm, conv, [("search_units", {"bhk": 2})], intent=intent)
+    assert last_tool_result(eng, conv)["ok"]
+
+
+# ------------------------------------------------------------------- remembering
+def context_shown_to_model(llm):
+    last = [c for c in llm.calls if c["kind"] == "ToolDecision"][-1]["messages"][-1]["content"]
+    return json.loads(last.removeprefix("CONTEXT "))
+
+
+def memory_shown_to_model(llm):
+    return context_shown_to_model(llm).get("returning_buyer")
+
+
+def test_a_returning_buyer_is_remembered(setup, engine):
+    eng, llm = setup
+    me = buyer("i")
+    wants = Slots(bhk=3, budget_max_inr=12_000_000, locality="Gachibowli")
+    turn(eng, llm, new_conv(), contact=me, slots=wants)
+    turn(eng, llm, new_conv(), contact=me)
+    memory = memory_shown_to_model(llm)
+    assert memory["bhk"] == 3 and memory["budget_max_inr"] == 12_000_000
+    assert memory["locality_pref"] == "Gachibowli"
+    # repeating their own budget back is not treated as an invented price
+    r = turn(eng, llm, new_conv(), contact=me, reply="Still looking under ₹1.2 crore?")
+    assert r.status == "ok"
+
+
+def test_memory_is_private_to_the_account_and_the_company(setup, engine):
+    eng, llm = setup
+    me = buyer("j")
+    turn(eng, llm, new_conv(), contact=me, slots=Slots(bhk=3))
+    turn(eng, llm, new_conv(), contact=buyer("k"))
+    assert memory_shown_to_model(llm) is None
+    turn(eng, llm, new_conv(), contact=None, slots=Slots(email=me["email"]))
+    assert memory_shown_to_model(llm) is None
+    with Session(engine) as s:
+        assert recall(s, "kestrel_homes", "kestrel_homes:x", me["email"], NOW) == {}
+        assert recall(s, T, f"{T}:x", me["email"], NOW)["bhk"] == 3
+
+
+# ------------------------------------------------------------------- the company
+def test_the_company_hears_about_a_cancellation(engine, seeded):
+    llm, mail = FakeLLM(), Recorder()
+    saver = make_checkpointer(get_settings().test_database_url, max_size=2)
+    eng = Engine(Deps(lambda: Session(engine), llm, lambda: NOW, auto_confirm_visits=True), saver)
+    client = TestClient(create_app(eng, Settings(_env_file=None), notifier=mail))
+    try:
+        from tests.test_api import say
+        from tests.test_auto_booking import book as book_over_http
+        from tests.test_auto_booking import visit_in
+
+        conv = new_conv()
+        _, slot = book_over_http(client, llm, engine, conv)
+        visit = visit_in(engine, slot)
+        llm.queue(Understanding, Understanding(intent="schedule_visit"))
+        llm.queue(
+            ToolDecision,
+            ToolDecision(action="call", tool="cancel_visit", args={"visit_id": visit.id}),
+            ToolDecision(action="finish"),
+        )
+        assert "cancelled your visit" in say(client, conv, "cancel it").json()["reply"]
+        _, subject, body = mail.sent[-1]
+        assert "Site visit cancelled" in subject and "Kiran" not in subject + body
+    finally:
+        close_checkpointer(saver)
+
+
+# ------------------------------------------------------------------ saving tokens
+def test_small_talk_skips_the_second_check_but_facts_do_not(engine, seeded):
+    llm = FakeLLM()
+    saver = make_checkpointer(get_settings().test_database_url, max_size=2)
+    eng = Engine(Deps(lambda: Session(engine), llm, lambda: NOW, review="smart"), saver)
+    try:
+        turn(eng, llm, new_conv(), intent="greeting", reply="Hello! How can I help?")
+        assert llm.count("Critique") == 0
+        turn(eng, llm, new_conv(), [("search_units", {"bhk": 2})], reply="Here are some homes.")
+        assert llm.count("Critique") == 1
+        turn(eng, llm, new_conv(), reply="It costs 50 lakh.")
+        assert llm.count("Critique") == 2
+    finally:
+        close_checkpointer(saver)

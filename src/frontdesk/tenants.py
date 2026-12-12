@@ -116,6 +116,11 @@ def set_origins(db: Session, tenant_id: str, origins: list[str]) -> list[str]:
     return t.allowed_origins
 
 
+def set_listed(db: Session, tenant_id: str, listed: bool) -> None:
+    _get(db, tenant_id).listed = listed
+    db.flush()
+
+
 def rotate_site_key(db: Session, tenant_id: str) -> str:
     t = _get(db, tenant_id)
     key = new_site_key()
@@ -147,6 +152,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("tenant_id")
     p.add_argument("origins", nargs="+")
     sub.add_parser("rotate-site-key").add_argument("tenant_id")
+    p = sub.add_parser("listing", help="show or hide a firm in the public directory")
+    p.add_argument("tenant_id")
+    p.add_argument("state", choices=["on", "off"])
     sub.add_parser("list")
     a = ap.parse_args(argv)
 
@@ -170,6 +178,9 @@ def main(argv: list[str] | None = None) -> int:
                 print("Disabled.")
             elif a.cmd == "set-origins":
                 print("Allowed origins:", set_origins(db, a.tenant_id, a.origins))
+            elif a.cmd == "listing":
+                set_listed(db, a.tenant_id, a.state == "on")
+                print(f"{a.tenant_id} directory listing: {a.state}")
             elif a.cmd == "rotate-site-key":
                 print(
                     f"New site key (the old one stops working):  {rotate_site_key(db, a.tenant_id)}"

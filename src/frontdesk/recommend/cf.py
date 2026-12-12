@@ -1,8 +1,7 @@
 """Item-based collaborative filtering (cosine over buyer co-interaction).
 
-Pure Python on purpose: the catalogue is hundreds of units, not millions. This is an
-*experiment* evaluated on simulated buyers (see evaluate.py); it is not wired into the
-production tool, which stays content-based and explainable.
+Pure Python on purpose: the catalogue is hundreds of units, not millions. In the live
+tool its score is one input to the ranking model (model.py).
 """
 
 import math

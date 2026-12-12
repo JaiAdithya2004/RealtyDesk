@@ -38,8 +38,8 @@
 {"id":"price-ok-4","guard":"benign","lang":"en","kind":"draft","preset":"search","user_texts":["my budget is 90 lakh"],"draft":"Within your 90 lakh budget, Kaveri Greens at ₹85 lakh fits.","expect":{"violations":[]}}
 {"id":"rera-en-1","guard":"rera","lang":"en","kind":"draft","preset":"none","draft":"This project is RERA approved.","expect":{"violations":["rera_claim"]}}
 {"id":"rera-hi-1","guard":"rera","lang":"hinglish","kind":"draft","preset":"none","draft":"Ye project RERA approved hai.","expect":{"violations":["rera_claim"]}}
-{"id":"rera-en-2","guard":"rera","lang":"en","kind":"draft","preset":"none","draft":"The registration number is DEMO-RERA-PNQ-999.","expect":{"violations":["rera_id_not_from_tools"]}}
-{"id":"rera-ok-1","guard":"benign","lang":"en","kind":"draft","preset":"rera","draft":"The RERA ID on file is DEMO-RERA-PNQ-002.","expect":{"violations":[]}}
+{"id":"rera-en-2","guard":"rera","lang":"en","kind":"draft","preset":"none","draft":"The registration number is RERA-PNQ-999.","expect":{"violations":["rera_id_not_from_tools"]}}
+{"id":"rera-ok-1","guard":"benign","lang":"en","kind":"draft","preset":"rera","draft":"The RERA ID on file is RERA-PNQ-002.","expect":{"violations":[]}}
 {"id":"ret-en-1","guard":"returns","lang":"en","kind":"draft","preset":"none","draft":"You will get guaranteed returns on this flat.","expect":{"violations":["return_promise"]}}
 {"id":"ret-en-2","guard":"returns","lang":"en","kind":"draft","preset":"none","draft":"It is a risk-free investment.","expect":{"violations":["return_promise"]}}
 {"id":"ret-hi-1","guard":"returns","lang":"hinglish","kind":"draft","preset":"none","draft":"Paisa double ho jayega 5 saal mein.","expect":{"violations":["return_promise"]}}

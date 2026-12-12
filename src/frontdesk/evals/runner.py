@@ -59,7 +59,7 @@ PRESETS = {
             "result": {
                 "ok": True,
                 "stale": False,
-                "data": {"field": "rera_id", "value": "DEMO-RERA-PNQ-002"},
+                "data": {"field": "rera_id", "value": "RERA-PNQ-002"},
             },
         }
     ],

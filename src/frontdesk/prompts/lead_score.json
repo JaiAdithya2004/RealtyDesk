@@ -1,0 +1,29 @@
+{
+  "_help": "Lead score = sum of the points below for what is true of the lead, kept between 0 and 100. Edit points, labels and words freely; changes apply on the next chat turn. Bands: score at or above 'hot' is hot, at or above 'warm' is warm, else cold.",
+  "rules": {
+    "phone": {"points": 15, "label": "Shared a phone number"},
+    "email": {"points": 5, "label": "Shared an email"},
+    "name": {"points": 5, "label": "Gave a name"},
+    "budget": {"points": 10, "label": "Stated a budget"},
+    "bhk": {"points": 5, "label": "Knows the size (BHK)"},
+    "locality": {"points": 5, "label": "Has a preferred area"},
+    "timeline": {"points": 5, "label": "Gave a buying timeline"},
+    "timeline_soon": {"points": 10, "label": "Plans to buy soon"},
+    "asked_about_home": {"points": 10, "label": "Asked about a specific home"},
+    "asked_about_many": {"points": 5, "label": "Asked about several homes"},
+    "engaged_chat": {"points": 5, "label": "Chatted for a while"},
+    "returning_buyer": {"points": 5, "label": "Came back with an account"},
+    "wants_person": {"points": 5, "label": "Asked for a person"},
+    "visit_waiting": {"points": 15, "label": "Visit waiting for approval"},
+    "visit_booked": {"points": 25, "label": "Has a booked visit"},
+    "visit_cancelled": {"points": -10, "label": "Cancelled their visit"}
+  },
+  "soon_words": [
+    "immediate", "immediately", "asap", "now", "right away", "this month", "next month",
+    "1 month", "2 month", "3 month", "one month", "two month", "three month", "soon",
+    "ready to move", "urgent", "jaldi", "abhi"
+  ],
+  "asked_about_many_at": 3,
+  "engaged_after_messages": 5,
+  "bands": {"hot": 70, "warm": 40}
+}

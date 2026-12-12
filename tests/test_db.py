@@ -14,8 +14,8 @@ def one(engine, sql, **p):
 
 
 def test_seed_counts_in_db(engine, seeded):
-    assert one(engine, "select count(*) from app.units where tenant_id='demo_builder'") == 60
-    assert one(engine, "select count(*) from app.units where tenant_id='demo_broker'") == 24
+    assert one(engine, "select count(*) from app.units where tenant_id='aarav_realty'") == 60
+    assert one(engine, "select count(*) from app.units where tenant_id='kestrel_homes'") == 24
 
 
 def test_reseed_is_idempotent(engine, seeded):
@@ -35,13 +35,13 @@ def test_rls_enabled_on_every_app_table(engine, seeded):
 
 
 def test_cross_tenant_reference_is_rejected(engine, seeded):
-    # A demo_broker unit may not point at a demo_builder project.
-    pid = one(engine, "select id from app.projects where tenant_id='demo_builder' limit 1")
+    # A kestrel_homes unit may not point at a aarav_realty project.
+    pid = one(engine, "select id from app.projects where tenant_id='aarav_realty' limit 1")
     with pytest.raises(IntegrityError), engine.begin() as c:
         c.execute(
             text("""insert into app.units
             (tenant_id, project_id, unit_no, bhk, carpet_sqft, floor, price_inr, as_of)
-            values ('demo_broker', :pid, 'X-1', 2, 800, 1, 5000000, now())"""),
+            values ('kestrel_homes', :pid, 'X-1', 2, 800, 1, 5000000, now())"""),
             {"pid": pid},
         )
 
@@ -51,12 +51,12 @@ def test_double_booking_is_rejected(engine, seeded):
         engine.connect()
         .execute(
             text("""
-        select s.id, s.tenant_id from app.slots s where s.status='free' and s.tenant_id='demo_builder' limit 1
+        select s.id, s.tenant_id from app.slots s where s.status='free' and s.tenant_id='aarav_realty' limit 1
     """)
         )
         .one()
     )
-    lead = one(engine, "select id from app.leads where tenant_id='demo_builder' limit 1")
+    lead = one(engine, "select id from app.leads where tenant_id='aarav_realty' limit 1")
     ins = text("""insert into app.visits (tenant_id, lead_id, slot_id, status)
                   values (:t, :l, :s, 'held')""")
     args = {"t": row.tenant_id, "l": lead, "s": row.id}
@@ -71,11 +71,11 @@ def test_double_booking_is_rejected(engine, seeded):
 
 
 def test_check_constraints(engine, seeded):
-    pid = one(engine, "select id from app.projects where tenant_id='demo_builder' limit 1")
+    pid = one(engine, "select id from app.projects where tenant_id='aarav_realty' limit 1")
     with pytest.raises(IntegrityError), engine.begin() as c:
         c.execute(
             text("""insert into app.units
             (tenant_id, project_id, unit_no, bhk, carpet_sqft, floor, price_inr, as_of)
-            values ('demo_builder', :pid, 'Z-9', 2, 800, 1, 0, now())"""),
+            values ('aarav_realty', :pid, 'Z-9', 2, 800, 1, 0, now())"""),
             {"pid": pid},
         )

@@ -53,7 +53,7 @@ def test_lakeview_slots_all_stale_and_no_rera(dataset):
 
 def test_rera_ids_are_visibly_fake(dataset):
     for p in dataset.projects:
-        assert p["rera_id"] is None or p["rera_id"].startswith("DEMO-RERA-")
+        assert p["rera_id"] is None or p["rera_id"].startswith("RERA-")
 
 
 def test_slots_are_future_and_ordered(dataset):

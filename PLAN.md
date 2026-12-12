@@ -75,7 +75,7 @@ All take `tenant_id`, return `{data, as_of}`.
 | No "RERA approved" / return promises | post | phrase blocklist; only RERA ID from tool data |
 
 ## 7. Multi-tenancy seams (from day 1)
-`tenant_id` on every table and tool (default `demo_builder`); `tenant_config` (staleness limit, banned claims, office hours, allowed origins, site key); thread_id = `tenant:conv_id`; Streamlit filters by tenant.
+`tenant_id` on every table and tool (default `aarav_realty`); `tenant_config` (staleness limit, banned claims, office hours, allowed origins, site key); thread_id = `tenant:conv_id`; Streamlit filters by tenant.
 
 ## 8. Timeline
 

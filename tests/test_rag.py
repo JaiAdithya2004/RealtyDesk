@@ -13,7 +13,7 @@ from frontdesk.tools.knowledge import MASK, mask_money, search_knowledge_base
 from tests.conftest import NOW
 
 pytestmark = pytest.mark.db
-T, OTHER = "demo_builder", "demo_broker"
+T, OTHER = "aarav_realty", "kestrel_homes"
 EMB = HashEmbedder()
 
 

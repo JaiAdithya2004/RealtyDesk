@@ -111,8 +111,8 @@ def test_a_visit_request_emails_the_sales_desk_once(setup, engine):
     assert r.json()["status"] == "awaiting_approval"
     assert len(mail.sent) == 1
     to, subject, body = mail.sent[0]
-    assert to == "sales-desk@demo.invalid" and "needs approval" in subject
-    assert "https://desk.example/staff" in body
+    assert to == "sales@aaravrealty.example" and "needs approval" in subject
+    assert "https://desk.example/staff/approvals" in body
     # no buyer-supplied text or personal data leaves in the email
     assert "Kiran" not in subject + body and "98765" not in subject + body
 

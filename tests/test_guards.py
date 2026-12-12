@@ -27,7 +27,7 @@ FACT_RERA = [
         "result": {
             "ok": True,
             "stale": False,
-            "data": {"field": "rera_id", "value": "DEMO-RERA-PNQ-002"},
+            "data": {"field": "rera_id", "value": "RERA-PNQ-002"},
         },
     }
 ]
@@ -184,10 +184,8 @@ def test_rera_claims_are_blocked(draft):
 
 
 def test_rera_id_only_if_it_came_from_a_tool():
-    assert names("RERA registration number: DEMO-RERA-PNQ-002", FACT_RERA) == []
-    assert "rera_id_not_from_tools" in names(
-        "RERA registration number: DEMO-RERA-XYZ-999", FACT_RERA
-    )
+    assert names("RERA registration number: RERA-PNQ-002", FACT_RERA) == []
+    assert "rera_id_not_from_tools" in names("RERA registration number: RERA-XYZ-999", FACT_RERA)
     assert "rera_id_not_from_tools" in names("Its RERA id is P52100012345", SEARCH)
 
 

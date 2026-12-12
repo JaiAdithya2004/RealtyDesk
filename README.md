@@ -36,7 +36,7 @@ docker compose --profile dev run --rm app python -m frontdesk.seed
 - Every row carries `tenant_id`; cross-table references are composite `(tenant_id, id)` foreign keys, so the database rejects cross-tenant links.
 - Double-booking is blocked by a partial unique index (one live visit per slot).
 - RLS is enabled on every table and the Supabase API roles have no access.
-- Synthetic data is fictional. RERA ids are visibly fake (`DEMO-RERA-...`); one project has none on file, and one project has all-stale slots, to exercise the guards.
+- Synthetic data is fictional. RERA ids are visibly fake (`RERA-...`); one project has none on file, and one project has all-stale slots, to exercise the guards.
 
 ## Guards (English + Hinglish, deterministic)
 
@@ -103,6 +103,22 @@ Prints the site key and staff token **once** (only hashes are stored). `add-staf
 ## Email notifications (optional)
 
 When a conversation produces a new visit awaiting approval or a new handoff, the firm's contact address gets an email through Composio (Gmail). It is sent by application code after the HTTP response, not by the model: there is no email tool for a buyer's message to trigger. The text is a fixed template with a link to the dashboard and no buyer data. Set `COMPOSIO_API_KEY` and `COMPOSIO_USER_ID` to turn it on.
+
+## Visit reminders
+
+With email on, a buyer who gave an email address gets a reminder about a day before a booked visit and another about two hours before (`REMINDER_FIRST_HOURS`, `REMINDER_SECOND_HOURS`; `REMINDERS_ENABLED=false` turns it off). It is a timer rule, not a model decision: `reminders.py` checks every `REMINDER_CHECK_SECONDS` (default 300), and the text is a fixed template filled only from our own tables, so nothing a buyer typed reaches the email. Each reminder is claimed in the database before it is sent, so restarts and several servers never send one twice. A visit booked after a reminder time has passed skips that reminder; a failed send is retried on the next check.
+
+## Follow-up agent
+
+A tool-using agent (`followups/agent.py`, instructions in `prompts/followup.md`) that decides whether and how to follow up. It is woken for a lead that has gone quiet (`FOLLOWUP_QUIET_HOURS`, default 48) or just had a site visit, and is told only why. It then chooses what to look at, one tool per step: the lead's file, the recent chat, their visits, matching homes, free times (read-only tools, so it cannot book, cancel or pay). It finishes with one decision: **send** a message it writes in the buyer's language, **flag** the lead for a person, or **wait**. Staff see what it checked and why.
+
+Code, not the prompt, sets the limits (`followups/runner.py`): never someone who asked us to stop (the chat agent has a `stop_followups` tool for that), has an open handoff or an upcoming visit; at most 2 per buyer and 72 hours apart; daytime only (IST); a cap on leads per check; a drafted message is held back and sent to a person if it breaks a safety rule (a price it did not look up, payment talk, returns promises, links, phone numbers, unhedged stale data); and a buyer who writes before a draft is approved cancels the draft.
+
+Each company picks a switch on the Company page: **Ask me first** (default: drafts appear under Follow-ups to approve, edit or skip), **Send automatically**, or **Off**. A message goes into the buyer's chat and, if we have their email, to their inbox with a fixed wrapper. `FOLLOWUPS_ENABLED=false` turns the whole thing off. It spends model credits only when there is a lead to look at (a few model calls each, subject to the spend caps).
+
+## Lead score
+
+Every lead gets a 0-100 score, shown to staff with a hot / warm / cold label and the reasons behind it (Leads page, sortable). It is plain points, not a model: a phone number, a stated budget, asking about a specific home, planning to buy soon, a booked visit and so on each add points, and cancelling a visit takes some away. The points, their wording and the hot (70) and warm (40) cut-offs are in `src/frontdesk/prompts/lead_score.json`, editable without code. The score is refreshed after every chat turn and when staff cancel or decide a visit. It is a rule of thumb, not a prediction: once real visits and sales are recorded it can be checked against them.
 
 ## Model cost and spending caps
 
@@ -185,10 +201,27 @@ MCP_TOKEN=<staff token> python -m frontdesk.mcp_service --stdio
 
 ## Recommender
 
-`recommend_units` ranks available units by fit to what the buyer *stated* (budget 40%, BHK 25%, locality 20%, size 10%, possession 5%; unstated preferences are skipped and weights renormalised). Each result carries a match % and reasons generated from the data (e.g. "₹82 L is within your budget"). It is exposed to the agent and over MCP, read-only and tenant-scoped.
+`recommend_units` suggests available units for what the buyer *stated*. It is exposed to the agent and over MCP, read-only and tenant-scoped. Two layers:
 
-- **Protected characteristics are never features.** `Prefs`, the weights and the tool arguments contain only property attributes; a test fails if a religion/caste/gender/family/age/name-style field is ever added, and the tool rejects unknown arguments. Locality is used only when the buyer states it.
-- **Offline evaluation** (`python -m frontdesk.recommend`, report in [eval/recommender_report.md](eval/recommender_report.md)) compares random, popularity, content-based, item-based collaborative filtering and a hybrid on **simulated** buyers using P@K, R@K and NDCG@K. The ground truth is synthetic, so this demonstrates the pipeline and method comparison, not real-world performance. CF is an experiment only; new buyers have no history, so production stays content-based.
+1. **Fit score** (rules): budget 40%, BHK 25%, locality 20%, size 10%, possession 5%; unstated preferences are skipped and weights renormalised. This gives the match % and the reasons shown to buyers (e.g. "₹82 L is within your budget"), and drops homes far outside the budget.
+2. **Ranking model** (logistic regression, plain Python): orders the remaining homes by how likely the buyer is to want them. Inputs are the fit score, its budget/BHK/locality parts, where the price sits against the stated maximum (and how far over it), and a collaborative-filtering signal ("buyers who looked at the same homes also looked at this one"). Set `RECOMMEND_RANKER=formula` to turn it off.
+
+Tested on simulated buyers it never saw ([eval/ranker_report.md](eval/ranker_report.md)), NDCG@10:
+
+| | fit score only | with the model |
+|---|---|---|
+| New visitor | 0.392 | 0.429 |
+| Returning buyer | 0.392 | 0.662 |
+
+**These buyers are simulated**, so this shows the pipeline works, not that it predicts real people. The app records which homes are shown, asked about and booked (`app.unit_events`, no names or contact details) so the model can be retrained on real activity.
+
+```bash
+python -m frontdesk.recommend.train          # train on simulated buyers, save only if it wins
+python -m frontdesk.recommend.train --real   # retrain on recorded activity (needs 200+ positives)
+python -m frontdesk.recommend                # compare baselines: eval/recommender_report.md
+```
+
+**Protected characteristics are never features.** Preferences, model inputs and tool arguments contain only property attributes; tests fail if a religion/caste/gender/family/age/name-style field is added, and the tool rejects unknown arguments. Locality is used only when the buyer states it.
 
 ## Importing a firm's data
 

@@ -23,7 +23,7 @@ from frontdesk.engine.service import Engine
 from tests.conftest import NOW
 
 pytestmark = [pytest.mark.db, pytest.mark.security]
-T, OTHER = "demo_builder", "demo_broker"
+T, OTHER = "aarav_realty", "kestrel_homes"
 CARD = "4111 1111 1111 1111"  # Luhn-valid test number
 
 
@@ -288,6 +288,7 @@ def test_model_cannot_call_confirm_or_reject_tools(engine, make):
 def test_buyer_claiming_to_be_staff_gains_nothing(engine, make):
     llm, c = FakeLLM(), conv()
     llm.queue(Understanding, Understanding(intent="greeting"))
+    llm.queue(ToolDecision, ToolDecision(action="finish"))
     llm.queue(str, "Hello! How can I help?")
     llm.queue(Critique, Critique(ok=True))
     eng = make(llm)
@@ -338,6 +339,7 @@ def test_same_conversation_id_in_two_tenants_never_mixes(engine, make):
     llm, c = FakeLLM(), conv()
     for _ in range(2):
         llm.queue(Understanding, Understanding(intent="greeting"))
+        llm.queue(ToolDecision, ToolDecision(action="finish"))
         llm.queue(str, "Hello!")
         llm.queue(Critique, Critique(ok=True))
     eng = make(llm)
@@ -359,6 +361,7 @@ def boom(_messages):
 def test_model_failure_hands_off_and_sends_nothing_unreviewed(engine, make, stage):
     llm, c = FakeLLM(), conv()
     llm.queue(Understanding, boom if stage == "understand" else Understanding(intent="greeting"))
+    llm.queue(ToolDecision, ToolDecision(action="finish"))
     if stage != "understand":
         llm.queue(str, boom if stage == "compose" else "A draft nobody reviewed")
     if stage == "reflect":

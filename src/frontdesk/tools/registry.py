@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from frontdesk.tools._common import ToolResult, failure
 from frontdesk.tools.knowledge import search_knowledge_base
-from frontdesk.tools.leads import raise_handoff, save_lead
+from frontdesk.tools.leads import raise_handoff, save_lead, stop_followups
+from frontdesk.tools.my_visits import cancel_visit, list_my_visits, reschedule_visit
 from frontdesk.tools.projects import get_project_details
 from frontdesk.tools.recommend import recommend_units
 from frontdesk.tools.units import get_unit_fact, search_units
@@ -56,6 +57,19 @@ class HoldVisitArgs(_Args):
     unit_id: int | None = None
 
 
+class ListMyVisitsArgs(_Args):
+    pass
+
+
+class CancelVisitArgs(_Args):
+    visit_id: int
+
+
+class RescheduleVisitArgs(_Args):
+    visit_id: int
+    slot_id: int
+
+
 class SaveLeadArgs(_Args):
     name: str | None = None
     phone: str | None = None
@@ -89,6 +103,10 @@ class SearchKnowledgeArgs(_Args):
     limit: int = Field(4, ge=1, le=6)
 
 
+class StopFollowupsArgs(_Args):
+    pass
+
+
 class RaiseHandoffArgs(_Args):
     reason: str
     summary: str | None = None
@@ -101,6 +119,22 @@ class ToolSpec:
     args_model: type[BaseModel]
     fn: Callable[..., ToolResult]
     ctx_params: tuple[str, ...] = ()  # engine-injected keys (thread_id, lead_id)
+
+    def signature(self) -> str:
+        """One line for the prompt: a fraction of the size of the JSON schema."""
+        schema = self.args_model.model_json_schema()
+        required = set(schema.get("required", []))
+        args = []
+        for name, prop in schema.get("properties", {}).items():
+            kind = next((o for o in prop.get("anyOf", [prop]) if o.get("type") != "null"), prop)
+            label = {"integer": "int", "string": "str"}.get(kind.get("type"), kind.get("type"))
+            if kind.get("format") == "date":
+                label = "YYYY-MM-DD"
+            low, high = kind.get("minimum"), kind.get("maximum")
+            if low is not None and high is not None:
+                label += f" {low}-{high}"
+            args.append(f"{name}{'' if name in required else '?'}:{label}")
+        return f"- {self.name}({', '.join(args)}): {self.description}"
 
     def schema(self) -> dict:
         return {
@@ -128,11 +162,12 @@ LLM_TOOL_SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             "recommend_units",
-            "Rank available units by fit to what the buyer stated (budget, BHK, locality, size, "
-            "possession). Returns match % and data-derived reasons. Use when the buyer asks what "
-            "you would suggest; use search_units for exact filters.",
+            "Suggest available units for what the buyer stated (budget, BHK, locality, size, "
+            "possession), best suggestion first. Returns match % and data-derived reasons. Use "
+            "when the buyer asks what you would suggest; use search_units for exact filters.",
             RecommendUnitsArgs,
             recommend_units,
+            ctx_params=("thread_id",),
         ),
         ToolSpec(
             "get_project_details",
@@ -156,6 +191,28 @@ LLM_TOOL_SPECS: dict[str, ToolSpec] = {
             ctx_params=("lead_id",),
         ),
         ToolSpec(
+            "list_my_visits",
+            "The buyer's own upcoming booked visits, with their visit_id.",
+            ListMyVisitsArgs,
+            list_my_visits,
+            ctx_params=("thread_id", "account"),
+        ),
+        ToolSpec(
+            "cancel_visit",
+            "Cancel one of the buyer's own visits (visit_id from list_my_visits).",
+            CancelVisitArgs,
+            cancel_visit,
+            ctx_params=("thread_id", "account"),
+        ),
+        ToolSpec(
+            "reschedule_visit",
+            "Move one of the buyer's visits (visit_id from list_my_visits) to a new time "
+            "(slot_id from find_slots). The old time is kept until the new one is confirmed.",
+            RescheduleVisitArgs,
+            reschedule_visit,
+            ctx_params=("thread_id", "account", "lead_id"),
+        ),
+        ToolSpec(
             "search_knowledge_base",
             "Search brochures, FAQs and process guides (amenities, parking, pets, possession, "
             "loans, RERA, visit policy). Returns cited passages. Prices are masked: use "
@@ -170,6 +227,14 @@ LLM_TOOL_SPECS: dict[str, ToolSpec] = {
             SaveLeadArgs,
             save_lead,
             ctx_params=("thread_id",),
+        ),
+        ToolSpec(
+            "stop_followups",
+            "The buyer asked not to be contacted again (no more messages or follow-ups). "
+            "Only when they clearly ask.",
+            StopFollowupsArgs,
+            stop_followups,
+            ctx_params=("thread_id", "lead_id"),
         ),
         ToolSpec(
             "raise_handoff",
@@ -199,7 +264,9 @@ def call_tool(
     if spec is None:
         return failure("unknown_tool", f"No such tool: {name!r}"), []
 
-    protected = {"tenant_id", "db", "now", "thread_id", "lead_id", "embedder", "reranker"}
+    protected = {
+        "tenant_id", "db", "now", "thread_id", "lead_id", "account", "embedder", "reranker",
+    }  # fmt: skip
     dropped = sorted(protected & set(raw_args))
     clean = {k: v for k, v in raw_args.items() if k not in protected}
     try:
@@ -208,7 +275,7 @@ def call_tool(
         return failure("invalid_arguments", str(e.errors(include_url=False)[:3])), dropped
 
     injected = {k: ctx.get(k) for k in spec.ctx_params}
-    if "lead_id" in injected and injected["lead_id"] is None and name == "hold_visit":
+    if name in ("hold_visit", "reschedule_visit") and injected.get("lead_id") is None:
         return failure("lead_required", "Collect the buyer's name and phone first"), dropped
     result = spec.fn(
         db=db, tenant_id=tenant_id, now=now, **injected, **args.model_dump(exclude_none=True)

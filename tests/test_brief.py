@@ -13,7 +13,7 @@ from frontdesk.engine.brief import (
 )
 from frontdesk.engine.llm import FakeLLM, LLMError
 
-T = "demo_builder"
+T = "aarav_realty"
 LEAD = SimpleNamespace(budget_min_inr=20_000_000, budget_max_inr=28_000_000, bhk=3)
 FACTS = Facts("facts", visit_count=1, handoff_count=0)
 
@@ -147,6 +147,6 @@ def test_model_outage_falls_back_and_is_retried_next_time(db):
 
 @pytest.mark.db
 def test_lead_from_another_tenant_is_not_found(db):
-    other = a_lead(db, "demo_broker")
+    other = a_lead(db, "kestrel_homes")
     with pytest.raises(LookupError):
         build_brief(db, FakeLLM(), T, other.id)

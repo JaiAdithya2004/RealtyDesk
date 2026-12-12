@@ -36,6 +36,11 @@ function client(headers: Record<string, string>) {
   };
 }
 
+/** Browsing the directory. A signed-in buyer sees more. */
+export const visitorApi = (buyerToken?: string) => client(buyerToken ? { "X-Buyer-Token": buyerToken } : {});
 export const buyerApi = (siteKey: string) => client({ "X-Site-Key": siteKey });
+/** A buyer who picked a listed company from the directory. */
+export const companyApi = (id: string, buyerToken: string) =>
+  client({ "X-Company": id, "X-Buyer-Token": buyerToken });
 export const staffApi = (token: string) => client({ Authorization: `Bearer ${token}` });
 export type StaffApi = ReturnType<typeof staffApi>;

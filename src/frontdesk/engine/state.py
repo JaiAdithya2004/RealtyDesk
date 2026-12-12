@@ -8,6 +8,7 @@ class AgentState(TypedDict, total=False):
     thread_id: str
     user_text: str
     sensitive: list[str]  # kinds of data redacted from the buyer's message
+    contact: dict  # name/phone/email of a signed-in buyer, else empty
     # conversation (persists across turns)
     messages: Annotated[list[dict], operator.add]
     slots: dict
@@ -25,6 +26,9 @@ class AgentState(TypedDict, total=False):
     draft: str
     handoff_reason: str | None
     visit_id: int | None
+    replaces_visit_id: int | None  # the buyer is moving this visit to the held one
+    cancelled: dict | None  # a visit the buyer cancelled this turn
+    memory: dict  # what a signed-in buyer said in earlier chats
     approval: str | None  # None | to_submit | pending | decided
     decision: dict | None
     status: str  # ok | awaiting_approval | handoff
@@ -33,3 +37,4 @@ class AgentState(TypedDict, total=False):
     draft_trusted: bool  # True for fixed templates (exempt from post checks)
     llm_failed: bool
     banned_claims: list[str]
+    hidden_fields: list[str]  # details this company does not show buyers

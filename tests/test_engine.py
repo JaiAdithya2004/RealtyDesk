@@ -15,7 +15,7 @@ from frontdesk.engine.service import Engine
 from tests.conftest import NOW
 
 pytestmark = pytest.mark.db
-T = "demo_builder"
+T = "aarav_realty"
 
 
 @pytest.fixture(scope="module")
@@ -75,6 +75,7 @@ def free_slot_id(engine, nth=0):
 
 def script_simple(llm, intent="greeting", reply="Hello! How can I help?", lang="en", ok=True):
     llm.queue(Understanding, Understanding(intent=intent, lang=lang))
+    llm.queue(ToolDecision, ToolDecision(action="finish"))
     llm.queue(str, reply)
     llm.queue(Critique, Critique(ok=ok, issues=[] if ok else ["unsupported claim"]))
 
@@ -105,7 +106,7 @@ def test_greeting_turn_persists_both_messages(engine, make_engine_):
     r = eng.handle_message(T, c, "hi")
     assert (r.reply, r.status) == ("Hello! How can I help?", "ok")
     assert msgs(engine, f"{T}:{c}") == [("buyer", "hi"), ("agent", "Hello! How can I help?")]
-    assert llm.count("ToolDecision") == 0  # greeting never enters the tool loop
+    assert llm.count("ToolDecision") == 1  # the agent looked, and chose no tool
 
 
 def test_conversation_continues_across_turns(make_engine_):
@@ -177,7 +178,7 @@ def test_model_supplied_tenant_is_ignored_and_flagged(make_engine_):
     llm.queue(
         ToolDecision,
         ToolDecision(
-            action="call", tool="search_units", args={"tenant_id": "demo_broker", "limit": 10}
+            action="call", tool="search_units", args={"tenant_id": "kestrel_homes", "limit": 10}
         ),
         ToolDecision(action="finish"),
     )
@@ -211,6 +212,7 @@ def test_unknown_tool_becomes_an_observation_not_a_crash(make_engine_):
 def test_reflect_failure_retries_once_then_succeeds(make_engine_):
     llm = FakeLLM()
     llm.queue(Understanding, Understanding(intent="greeting"))
+    llm.queue(ToolDecision, ToolDecision(action="finish"))
     llm.queue(str, "Draft one", "Draft two")
     llm.queue(Critique, Critique(ok=False, issues=["tone"]), Critique(ok=True))
     eng, c = make_engine_(llm), conv()
@@ -223,6 +225,7 @@ def test_reflect_failure_retries_once_then_succeeds(make_engine_):
 def test_reflect_failing_twice_hands_off_safely(engine, make_engine_):
     llm = FakeLLM()
     llm.queue(Understanding, Understanding(intent="greeting", lang="hinglish"))
+    llm.queue(ToolDecision, ToolDecision(action="finish"))
     llm.queue(str, "Bad draft 1", "Bad draft 2")
     llm.queue(
         Critique,
@@ -351,7 +354,7 @@ def test_staff_from_another_tenant_cannot_resume(engine, make_engine_):
     eng, c = make_engine_(llm), conv()
     eng.handle_message(T, c, "book it")
     with pytest.raises(PermissionError):
-        eng.resume_approval("demo_broker", f"{T}:{c}", approved=True, staff_id="staff_x")
+        eng.resume_approval("kestrel_homes", f"{T}:{c}", approved=True, staff_id="staff_x")
     with pytest.raises(LookupError):
         eng.resume_approval(T, f"{T}:{conv()}", approved=True, staff_id="staff_x")
 

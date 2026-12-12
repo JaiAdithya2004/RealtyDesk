@@ -50,6 +50,11 @@ def create_default_app():
         tracer=tracer,
         embedder=embedder,
         reranker=reranker,
+        auto_confirm_visits=cfg.auto_confirm_visits,
+        max_steps=cfg.agent_max_steps,
+        history_messages=cfg.agent_history_messages,
+        max_upcoming_visits=cfg.agent_max_upcoming_visits,
+        review=cfg.agent_review,
     )
     return create_app(
         Engine(deps, make_checkpointer(cfg.database_url, max_size=8)), cfg, tracer=tracer

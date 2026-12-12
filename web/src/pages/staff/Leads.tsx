@@ -12,19 +12,33 @@ type Lead = {
   budget_max_inr: number | null;
   locality_pref: string | null;
   status: string;
+  score: number | null;
+  band: "hot" | "warm" | "cold" | null;
+  score_reasons: { label: string; points: number }[];
   updated_at: string;
 };
+const bandTone = { hot: "rose", warm: "amber", cold: "slate" } as const;
 type Brief = { body: string; verified: boolean } | null;
 type Detail = { lead: Lead; visits: { id: number; status: string; project: string; starts_at: string }[]; brief: Brief };
 type Msg = { id: number; role: string; content: string };
 
 export default function Leads() {
   const { api } = useOutletContext<StaffContext>();
-  const { data, error } = useLoad(() => api.get<{ leads: Lead[] }>("/v1/staff/leads?limit=100"), [api], 30_000);
+  const [byScore, setByScore] = useState(true);
+  const { data, error } = useLoad(
+    () => api.get<{ leads: Lead[] }>(`/v1/staff/leads?limit=100&sort=${byScore ? "score" : "recent"}`),
+    [api, byScore],
+    30_000,
+  );
   const [selected, setSelected] = useState<number | null>(null);
   return (
     <>
-      <PageTitle title="Leads" />
+      <PageTitle title="Leads" hint="Score is points for what we know about a buyer. Click a lead to see why." />
+      <div className="mb-3">
+        <Button variant="ghost" onClick={() => setByScore(!byScore)}>
+          {byScore ? "Sorted by score (click for latest)" : "Sorted by latest (click for score)"}
+        </Button>
+      </div>
       {error && <Alert>{error}</Alert>}
       {data?.leads.length === 0 && <Empty>No leads yet. They appear when buyers chat.</Empty>}
       <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
@@ -37,9 +51,16 @@ export default function Leads() {
               >
                 <div className="flex justify-between gap-2">
                   <span className="font-medium">{l.name ?? "Unnamed buyer"}</span>
-                  <Badge tone={l.status === "handoff" ? "rose" : l.status === "visit_booked" ? "green" : "slate"}>
-                    {label(l.status)}
-                  </Badge>
+                  <span className="flex gap-1.5">
+                    {l.band && (
+                      <Badge tone={bandTone[l.band]}>
+                        {label(l.band)} {l.score}
+                      </Badge>
+                    )}
+                    <Badge tone={l.status === "handoff" ? "rose" : l.status === "visit_booked" ? "green" : "slate"}>
+                      {label(l.status)}
+                    </Badge>
+                  </span>
                 </div>
                 <p className="mt-1 text-slate-500">
                   {l.bhk ? `${l.bhk} BHK · ` : ""}
@@ -86,6 +107,21 @@ function LeadDetail({ id }: { id: number }) {
         <p className="text-sm text-slate-600">
           {d.lead.phone ?? "no phone"} · updated {dateTime(d.lead.updated_at)}
         </p>
+        {d.lead.score != null && d.lead.band && (
+          <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
+            <p className="font-medium">
+              <Badge tone={bandTone[d.lead.band]}>{label(d.lead.band)}</Badge> score {d.lead.score} / 100
+            </p>
+            <ul className="mt-2 space-y-0.5 text-slate-600">
+              {d.lead.score_reasons.map((r) => (
+                <li key={r.label}>
+                  <span className="inline-block w-9 font-medium">{r.points > 0 ? `+${r.points}` : r.points}</span>
+                  {r.label}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {d.visits.map((v) => (
           <p key={v.id} className="mt-2 text-sm">
             <Badge tone={v.status === "confirmed" ? "green" : "amber"}>{label(v.status)}</Badge> {v.project} —{" "}

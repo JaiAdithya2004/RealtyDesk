@@ -3,26 +3,39 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./index.css";
 import Chat from "./pages/Chat";
+import Explore from "./pages/Explore";
 import Home from "./pages/Home";
 import Approvals from "./pages/staff/Approvals";
+import Company from "./pages/staff/Company";
 import Data from "./pages/staff/Data";
+import Followups from "./pages/staff/Followups";
 import Handoffs from "./pages/staff/Handoffs";
 import Leads from "./pages/staff/Leads";
-import Safety from "./pages/staff/Safety";
+import Listings from "./pages/staff/Listings";
+import Overview from "./pages/staff/Overview";
 import StaffShell from "./pages/staff/Shell";
+import Visits from "./pages/staff/Visits";
+import SignIn from "./pages/SignIn";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/explore" element={<Explore />} />
+        <Route path="/signin" element={<SignIn />} />
+        <Route path="/c/:companyId" element={<Chat />} />
         <Route path="/chat/:siteKey" element={<Chat />} />
         <Route path="/staff" element={<StaffShell />}>
-          <Route index element={<Approvals />} />
+          <Route index element={<Overview />} />
+          <Route path="approvals" element={<Approvals />} />
+          <Route path="listings" element={<Listings />} />
+          <Route path="company" element={<Company />} />
           <Route path="leads" element={<Leads />} />
+          <Route path="followups" element={<Followups />} />
           <Route path="handoffs" element={<Handoffs />} />
           <Route path="data" element={<Data />} />
-          <Route path="safety" element={<Safety />} />
+          <Route path="visits" element={<Visits />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

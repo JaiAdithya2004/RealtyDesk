@@ -8,17 +8,21 @@
 - Two model settings: one for extraction and critique, one for the buyer-facing
   text. Both default to the cheapest model; raise the second for better replies.
 - With a meter attached, spend is checked before each call and recorded after.
+- To save tokens: system prompts are cached by the API (a repeat costs about a tenth),
+  effort is low, and the two simple yes/no style steps run without thinking.
 """
 
 import anthropic
 from pydantic import BaseModel, ValidationError
 
 from frontdesk.engine.llm import LLMError, Msg
+from frontdesk.engine.schemas import Critique, Understanding
 
 DEFAULT_FAST = "claude-haiku-5-5"
 DEFAULT_STRONG = "claude-haiku-5-5"
 DEFAULT_CONTEXT_CHARS = 24_000  # chat history plus tool results; roughly 6-8k tokens
 DEFAULT_OUTPUT_TOKENS = 2000  # includes the model's thinking
+NO_THINKING = (Understanding, Critique)  # classify a message, check a draft
 
 
 def _prepare(messages: list[Msg], max_chars: int = DEFAULT_CONTEXT_CHARS) -> list[dict]:
@@ -51,8 +55,11 @@ class AnthropicLLM:
         meter=None,
         max_context_chars: int = DEFAULT_CONTEXT_CHARS,
         max_output_tokens: int = DEFAULT_OUTPUT_TOKENS,
+        prompt_cache: bool = True,
+        thinking_on_checks: bool = False,
     ) -> None:
         self.meter = meter
+        self.prompt_cache, self.thinking_on_checks = prompt_cache, thinking_on_checks
         self.max_context_chars, self.max_output_tokens = max_context_chars, max_output_tokens
         self.fast_model, self.strong_model = fast_model, strong_model
         # With no api_key the SDK resolves ANTHROPIC_API_KEY or an `ant auth login` profile.
@@ -67,7 +74,26 @@ class AnthropicLLM:
     def _record(self, model: str, resp) -> None:
         usage = getattr(resp, "usage", None)
         if self.meter and usage:
-            self.meter.record(model, usage.input_tokens, usage.output_tokens)
+            self.meter.record(
+                model,
+                usage.input_tokens,
+                usage.output_tokens,
+                cache_write=getattr(usage, "cache_creation_input_tokens", None) or 0,
+                cache_read=getattr(usage, "cache_read_input_tokens", None) or 0,
+            )
+
+    def _system(self, text: str):
+        if not self.prompt_cache:
+            return text
+        return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+
+    def _thinking(self, schema) -> dict:
+        # Only Haiku is switched: some larger models do not allow turning thinking off.
+        if self.thinking_on_checks or schema not in NO_THINKING:
+            return {}
+        if not self.fast_model.startswith("claude-haiku-5"):
+            return {}
+        return {"thinking": {"type": "disabled"}}
 
     def structured[T: BaseModel](self, schema: type[T], system: str, messages: list[Msg]) -> T:
         self._check_budget()
@@ -75,10 +101,11 @@ class AnthropicLLM:
             resp = self.client.messages.parse(
                 model=self.fast_model,
                 max_tokens=self.max_output_tokens,
-                system=system,
+                system=self._system(system),
                 messages=_prepare(messages, self.max_context_chars),
                 output_format=schema,
                 output_config={"effort": "low"},  # less thinking, fewer tokens
+                **self._thinking(schema),
             )
         except (anthropic.APIError, TypeError) as e:  # TypeError: no credential configured
             raise LLMError(f"{type(e).__name__}: {e}") from e
@@ -95,7 +122,7 @@ class AnthropicLLM:
             resp = self.client.messages.create(
                 model=self.strong_model,
                 max_tokens=self.max_output_tokens,
-                system=system,
+                system=self._system(system),
                 messages=_prepare(messages, self.max_context_chars),
                 output_config={"effort": "low"},
             )
@@ -110,10 +137,15 @@ class AnthropicLLM:
         return text
 
 
-def make_llm(settings=None, meter=None) -> AnthropicLLM:
+def make_llm(settings=None, meter=None):
     from frontdesk.config import get_settings
+    from frontdesk.engine.ollama_llm import OllamaLLM
 
     s = settings or get_settings()
+    if s.llm_provider == "ollama":
+        return OllamaLLM(url=s.ollama_url, model=s.ollama_model)
+    if s.llm_provider != "anthropic":
+        raise ValueError(f"LLM_PROVIDER must be anthropic or ollama, not {s.llm_provider!r}")
     return AnthropicLLM(
         fast_model=s.llm_model_fast,
         strong_model=s.llm_model_strong,
@@ -121,4 +153,6 @@ def make_llm(settings=None, meter=None) -> AnthropicLLM:
         meter=meter,
         max_context_chars=s.llm_max_context_chars,
         max_output_tokens=s.llm_max_output_tokens,
+        prompt_cache=s.llm_prompt_cache,
+        thinking_on_checks=s.llm_thinking_on_checks,
     )

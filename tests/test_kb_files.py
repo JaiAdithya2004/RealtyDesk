@@ -8,7 +8,7 @@ from frontdesk.rag.ingest import ingest
 from frontdesk.rag.retrieve import search
 from tests.conftest import NOW
 
-T = "demo_builder"
+T = "aarav_realty"
 
 
 def make_pdf(pages: list[str]) -> bytes:

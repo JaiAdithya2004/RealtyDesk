@@ -46,7 +46,8 @@ def test_structured_request_shape_and_result():
     call = stub.calls["parse"][0]
     assert (
         call["model"] == "fast-x"
-        and call["system"] == "SYS"
+        and call["system"][0]["text"] == "SYS"
+        and call["system"][0]["cache_control"] == {"type": "ephemeral"}
         and call["output_format"] is Understanding
     )
     assert "tool_choice" not in call and "temperature" not in call  # rejected by current models

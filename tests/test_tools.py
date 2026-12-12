@@ -21,7 +21,7 @@ from frontdesk.tools.leads import normalise_indian_phone
 from tests.conftest import NOW
 
 pytestmark = pytest.mark.db
-T, OTHER = "demo_builder", "demo_broker"
+T, OTHER = "aarav_realty", "kestrel_homes"
 
 
 def lead_id(db, tenant=T):
@@ -212,10 +212,10 @@ def test_hold_rejects_past_slot_cross_tenant_and_bad_unit(db):
 
 # ---------- leads & handoffs ----------
 def test_save_lead_upsert_and_no_overwrite_with_none(db):
-    a = save_lead(db, T, "demo_builder:t1", name="Kiran", phone="98765 43210", bhk=2, now=NOW)
+    a = save_lead(db, T, "aarav_realty:t1", name="Kiran", phone="98765 43210", bhk=2, now=NOW)
     assert a.ok and a.data.created
     b = save_lead(
-        db, T, "demo_builder:t1", budget_max_inr=9_000_000, name=None, facts={"pets": True}, now=NOW
+        db, T, "aarav_realty:t1", budget_max_inr=9_000_000, name=None, facts={"pets": True}, now=NOW
     )
     assert b.ok and not b.data.created and b.data.lead_id == a.data.lead_id
     lead = db.get(Lead, a.data.lead_id)
@@ -234,8 +234,8 @@ def test_save_lead_validation(db):
         dict(colour="red"),
     ]
     for kw in bad:
-        assert not save_lead(db, T, "demo_builder:bad", now=NOW, **kw).ok, kw
-    assert db.scalar(select(Lead).where(Lead.thread_id == "demo_builder:bad")) is None
+        assert not save_lead(db, T, "aarav_realty:bad", now=NOW, **kw).ok, kw
+    assert db.scalar(select(Lead).where(Lead.thread_id == "aarav_realty:bad")) is None
 
 
 def test_phone_normalisation():
@@ -247,12 +247,12 @@ def test_phone_normalisation():
 def test_handoff_is_idempotent_and_flags_lead(db):
     lid = lead_id(db)
     a = raise_handoff(
-        db, T, "demo_builder:h1", "payment", "wants to pay token", lead_id=lid, now=NOW
+        db, T, "aarav_realty:h1", "payment", "wants to pay token", lead_id=lid, now=NOW
     )
-    b = raise_handoff(db, T, "demo_builder:h1", "payment", "again", lead_id=lid, now=NOW)
+    b = raise_handoff(db, T, "aarav_realty:h1", "payment", "again", lead_id=lid, now=NOW)
     assert a.data.created and not b.data.created and a.data.handoff_id == b.data.handoff_id
     assert db.get(Lead, lid).status == "handoff"
-    assert len(db.scalars(select(Handoff).where(Handoff.thread_id == "demo_builder:h1")).all()) == 1
+    assert len(db.scalars(select(Handoff).where(Handoff.thread_id == "aarav_realty:h1")).all()) == 1
 
 
 def test_handoff_validation(db):

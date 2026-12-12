@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
-import { buyerApi } from "../api";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { ApiError, buyerApi, companyApi } from "../api";
+import { clearBuyer, useBuyer, type Buyer } from "../buyer";
+import { Logo } from "../components/Site";
 import { Alert } from "../ui";
 
 type Msg = { id: number; role: "buyer" | "agent" | "staff"; content: string };
 type Status = "ok" | "awaiting_approval" | "handoff";
-type Site = { name: string; sample_data: boolean };
+type Site = { name: string };
 
-const STARTERS = ["Show me 2 BHK under 1 crore", "Baner mein 3 BHK available hai?", "I want to book a site visit"];
+const STARTERS = ["Show me 2 BHK under 1 crore", "3 BHK available hai kya?", "I want to book a site visit", "Please call me back"];
 
 function conversationId(siteKey: string): string {
   const key = `conv:${siteKey}`;
@@ -19,15 +21,32 @@ function conversationId(siteKey: string): string {
   return id;
 }
 
-export default function Chat() {
-  const { siteKey = "" } = useParams();
-  const api = useMemo(() => buyerApi(siteKey), [siteKey]);
+/** From the directory (/c/company) a buyer signs in first. A company's own link
+    (/chat/key) is open. */
+export default function ChatPage() {
+  const { siteKey, companyId } = useParams();
+  const buyer = useBuyer();
+  const { pathname, search } = useLocation();
+  if (!siteKey && !buyer) {
+    return <Navigate to={`/signin?next=${encodeURIComponent(pathname + search)}`} replace />;
+  }
+  return <Chat key={siteKey ?? companyId} siteKeyParam={siteKey} companyId={companyId} buyer={buyer} />;
+}
+
+function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; companyId?: string; buyer: Buyer | null }) {
+  // One saved conversation per company and per person using this browser.
+  const siteKey = key ?? `company:${companyId}:${buyer?.email}`;
+  const api = useMemo(
+    () => (key ? buyerApi(key) : companyApi(companyId ?? "", buyer?.token ?? "")),
+    [key, companyId, buyer?.token],
+  );
+  const about = useSearchParams()[0].get("about");
   const [convId, setConvId] = useState(() => conversationId(siteKey));
   const [site, setSite] = useState<Site | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [pending, setPending] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>("ok");
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(about ? `Tell me about ${about}` : "");
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
@@ -37,7 +56,10 @@ export default function Chat() {
   }, [api, convId]);
 
   useEffect(() => {
-    api.get<Site>("/v1/site").then(setSite, (e: Error) => setError(e.message));
+    api.get<Site>("/v1/site").then(setSite, (e: ApiError) => {
+      if (e.code === "sign_in_required") clearBuyer(); // the session ran out
+      else setError(e.message);
+    });
     refresh().catch(() => {});
   }, [api, refresh]);
 
@@ -78,22 +100,29 @@ export default function Chat() {
   }
 
   return (
-    <div className="mx-auto flex h-dvh max-w-2xl flex-col bg-white shadow-xl">
-      <header className="flex items-center justify-between bg-gradient-to-r from-indigo-600 to-violet-600 px-5 py-4 text-white">
-        <div>
-          <h1 className="font-semibold">{site?.name ?? "Front desk"}</h1>
-          <p className="text-xs text-indigo-100">AI assistant · English or Hinglish</p>
+    <div className="blueprint flex h-dvh flex-col items-center sm:p-5">
+      <div className="mb-3 hidden w-full max-w-2xl items-center justify-between sm:flex">
+        <Logo />
+        <Link to="/explore" className="text-sm text-muted hover:text-ink">
+          ← All companies
+        </Link>
+      </div>
+      <div className="rise flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-hidden border-line bg-white shadow-xl sm:rounded-lg sm:border">
+      <header className="flex items-center justify-between gap-3 bg-ink px-5 py-4 text-white">
+        <div className="flex items-center gap-3">
+          <Link to="/explore" aria-label="Back to all companies" className="text-xl sm:hidden">
+            ←
+          </Link>
+          <span className="flex size-10 items-center justify-center rounded-md bg-accent font-bold">{site?.name[0] ?? "F"}</span>
+          <div>
+            <h1 className="font-semibold">{site?.name ?? "Front desk"}</h1>
+            <p className="text-xs text-white/65">AI assistant · English or Hinglish</p>
+          </div>
         </div>
         <button onClick={restart} className="rounded-md bg-white/15 px-3 py-1.5 text-xs hover:bg-white/25">
           New chat
         </button>
       </header>
-
-      {site?.sample_data && (
-        <div className="border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-900">
-          Demo with sample data. Prices and availability are illustrative, not a real offer.
-        </div>
-      )}
 
       <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
         {messages.length === 0 && !pending && (
@@ -113,7 +142,9 @@ export default function Chat() {
           </div>
         )}
         {messages.map((m) => (
-          <Bubble key={m.id} role={m.role} text={m.content} />
+          <div key={m.id} className="rise">
+            <Bubble role={m.role} text={m.content} />
+          </div>
         ))}
         {pending && (
           <>
@@ -144,7 +175,7 @@ export default function Chat() {
           />
           <button
             disabled={!draft.trim() || !!pending}
-            className="rounded-xl bg-indigo-600 px-5 text-sm font-medium text-white disabled:opacity-40"
+            className="rounded-xl bg-ink px-5 text-sm font-semibold text-white disabled:opacity-40"
           >
             Send
           </button>
@@ -153,6 +184,7 @@ export default function Chat() {
           You're chatting with an AI. Details you share are saved so our team can contact you. Never share bank, card or
           ID numbers.
         </p>
+      </div>
       </div>
     </div>
   );

@@ -33,9 +33,15 @@ PRICES = {
 UNKNOWN_PRICE = (10.00, 50.00)  # assume expensive, so a new model cannot slip past the cap
 
 
-def cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:
+CACHE_WRITE, CACHE_READ = 1.25, 0.10  # price of cached input, relative to normal input
+
+
+def cost_usd(
+    model: str, input_tokens: int, output_tokens: int, cache_write: int = 0, cache_read: int = 0
+) -> float:
     price_in, price_out = PRICES.get(model, UNKNOWN_PRICE)
-    return (input_tokens * price_in + output_tokens * price_out) / 1_000_000
+    billed_in = input_tokens + cache_write * CACHE_WRITE + cache_read * CACHE_READ
+    return (billed_in * price_in + output_tokens * price_out) / 1_000_000
 
 
 class SpendMeter:
@@ -75,14 +81,22 @@ class SpendMeter:
             log.warning("daily model budget reached: $%.2f of $%.2f", today, self.daily_usd)
             raise LLMError("daily model budget reached")
 
-    def record(self, model: str, input_tokens: int, output_tokens: int) -> None:
+    def record(
+        self,
+        model: str,
+        input_tokens: int,
+        output_tokens: int,
+        *,
+        cache_write: int = 0,
+        cache_read: int = 0,
+    ) -> None:
         row = {
             "day": self._today(),
             "model": model,
             "calls": 1,
-            "input_tokens": input_tokens,
+            "input_tokens": input_tokens + cache_write + cache_read,
             "output_tokens": output_tokens,
-            "cost_usd": cost_usd(model, input_tokens, output_tokens),
+            "cost_usd": cost_usd(model, input_tokens, output_tokens, cache_write, cache_read),
         }
         stmt = insert(LlmUsage).values(**row)
         added = ("calls", "input_tokens", "output_tokens", "cost_usd")

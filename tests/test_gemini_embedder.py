@@ -123,7 +123,7 @@ def test_search_falls_back_to_keyword_when_the_provider_fails(db):
     from frontdesk.db.models import Tenant
     from frontdesk.rag.corpus import build_corpus
 
-    t = db.get(Tenant, "demo_builder")
+    t = db.get(Tenant, "aarav_realty")
     ingest(db, HashEmbedder(), t.tenant_id, build_corpus(t.tenant_id, t.name, ""), NOW)
 
     class Down:

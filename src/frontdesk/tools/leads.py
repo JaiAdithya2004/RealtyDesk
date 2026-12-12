@@ -6,10 +6,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from frontdesk.db.enums import HandoffReason, HandoffStatus, Lang, LeadStatus
-from frontdesk.db.models import Handoff, Lead
+from frontdesk.db.models import FollowUp, Handoff, Lead
 from frontdesk.tools._common import failure, staleness_hours, success, utc
 
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+NO_FOLLOWUPS = "no_followups"  # in Lead.facts once the buyer asked us to stop
 _FIELDS = {
     "name", "phone", "email", "lang", "budget_min_inr", "budget_max_inr",
     "bhk", "locality_pref", "timeline",
@@ -132,3 +133,31 @@ def raise_handoff(
         lead.status, lead.updated_at = LeadStatus.HANDOFF.value, now
     db.flush()
     return success(HandoffData(handoff_id=h.id, created=True))
+
+
+class StopData(BaseModel):
+    stopped: bool
+
+
+def stop_followups(
+    db: Session,
+    tenant_id: str,
+    thread_id: str,
+    lead_id: int | None = None,
+    now: datetime | None = None,
+):
+    """The buyer asked not to be contacted again. Only ever reduces contact: it marks the
+    lead and drops any follow-up still waiting to go out."""
+    lead = db.scalar(select(Lead).where(Lead.tenant_id == tenant_id, Lead.thread_id == thread_id))
+    if lead is not None:
+        lead.facts = {**(lead.facts or {}), NO_FOLLOWUPS: True}
+        for f in db.scalars(
+            select(FollowUp).where(
+                FollowUp.tenant_id == tenant_id,
+                FollowUp.lead_id == lead.id,
+                FollowUp.status == "pending_approval",
+            )
+        ):
+            f.status, f.reason = "dismissed", "buyer asked us to stop"
+        db.flush()
+    return success(StopData(stopped=True))

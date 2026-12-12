@@ -43,6 +43,35 @@ class HandoffStatus(StrEnum):
     RESOLVED = "resolved"
 
 
+class FollowUpMode(StrEnum):
+    OFF = "off"
+    APPROVAL = "approval"  # the agent drafts, staff send
+    AUTO = "auto"  # the agent sends within the limits
+
+
+class FollowUpTrigger(StrEnum):
+    QUIET = "quiet"
+    AFTER_VISIT = "after_visit"
+
+
+class FollowUpStatus(StrEnum):
+    DRAFTING = "drafting"
+    PENDING_APPROVAL = "pending_approval"
+    SENT = "sent"
+    REJECTED = "rejected"
+    FLAGGED = "flagged"  # the agent asked a person to take over
+    DISMISSED = "dismissed"
+    WAITED = "waited"  # the agent chose to hold off for now
+
+
+# At most one of these per lead at a time.
+OPEN_FOLLOWUP_STATUSES = (
+    FollowUpStatus.DRAFTING,
+    FollowUpStatus.PENDING_APPROVAL,
+    FollowUpStatus.FLAGGED,
+)
+
+
 class MessageRole(StrEnum):
     BUYER = "buyer"
     AGENT = "agent"

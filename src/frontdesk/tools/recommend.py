@@ -4,10 +4,13 @@ from pydantic import BaseModel
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
+from frontdesk.config import get_settings
 from frontdesk.db.enums import UnitStatus
 from frontdesk.db.models import Project, Unit
 from frontdesk.money import format_inr
 from frontdesk.recommend.content import Item, Prefs, rank
+from frontdesk.recommend.events import similar_scores
+from frontdesk.recommend.model import saved_ranker
 from frontdesk.tools._common import ToolResult, failure, is_stale, staleness_hours, success, utc
 
 MAX_RESULTS = 10
@@ -45,9 +48,13 @@ def recommend_units(
     min_sqft: int | None = None,
     possession_by: date | None = None,
     limit: int = 5,
+    thread_id: str | None = None,
     now: datetime | None = None,
 ) -> ToolResult[RecommendData]:
-    """Rank available units by fit to what the buyer stated. Read-only, explainable.
+    """Rank available units for what the buyer stated. Read-only, explainable.
+
+    ``match_pct`` and the reasons say how well each unit fits what was asked. The order comes
+    from the learned model when there is one, otherwise from that same fit.
 
     Inputs are limited to property preferences; there is deliberately no way to pass (or
     infer) anything about the buyer as a person. Reasons are generated from the data.
@@ -78,7 +85,11 @@ def recommend_units(
         for u, p in rows
     ]  # fmt: skip
     as_of = {u.id: u.as_of for u, _ in rows}
-    top = rank(items, prefs, k=limit, min_score=0.0)
+    fits = rank(items, prefs, k=len(items), min_score=0.0)  # drops what does not fit at all
+    ranker = saved_ranker() if get_settings().recommend_ranker == "model" else None
+    if ranker:
+        fits = ranker.order(fits, prefs, similar_scores(db, tenant_id, thread_id))
+    top = fits[:limit]
     out = [
         Recommended(
             unit_id=r.item.unit_id,

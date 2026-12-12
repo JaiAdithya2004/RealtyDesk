@@ -12,7 +12,7 @@ HEAD = (
     "price_inr,status,data_source\n"
 )
 TODAY = date(2026, 12, 10)
-T, OTHER = "demo_builder", "demo_broker"
+T, OTHER = "aarav_realty", "kestrel_homes"
 
 
 def parse(*rows, source=None):

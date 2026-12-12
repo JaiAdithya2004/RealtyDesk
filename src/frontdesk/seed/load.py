@@ -6,6 +6,7 @@ from sqlalchemy import Engine, delete, insert, select
 from sqlalchemy.orm import Session
 
 from frontdesk.db import models as m
+from frontdesk.scoring import refresh_score
 from frontdesk.seed.data import Dataset, build_dataset
 
 # Children first, so FK constraints never block the wipe.
@@ -14,6 +15,7 @@ _WIPE_ORDER = [
     m.KbDocument,
     m.Message,
     m.GuardEvent,
+    m.UnitEvent,
     m.Handoff,
     m.LeadBrief,
     m.Visit,
@@ -84,6 +86,9 @@ def load(engine: Engine, ds: Dataset) -> dict[str, int]:
             handoffs.append(dict(h, thread_id=thread, lead_id=lead_id[(h["tenant_id"], thread)]))
         if handoffs:
             s.execute(insert(m.Handoff), handoffs)
+
+        for tenant, thread in lead_id:
+            refresh_score(s, tenant, thread)
 
     return {
         "tenants": len(ds.tenants),

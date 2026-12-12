@@ -1,0 +1,78 @@
+{
+  "handoff": {
+    "en": "I'm passing this to a member of our team, who will get back to you shortly.",
+    "hinglish": "Main isse hamari team ke member ko de raha hoon, woh jaldi aapse sampark karenge."
+  },
+  "pending": {
+    "en": "Your visit request for {when} has been sent to our team for confirmation. I'll let you know as soon as it's approved.",
+    "hinglish": "Aapki {when} ki visit request confirmation ke liye hamari team ko bhej di gayi hai. Approve hote hi main aapko bata dunga."
+  },
+  "still_pending": {
+    "en": "Your visit request is still waiting for our team's confirmation. I'll message you here as soon as there's an update.",
+    "hinglish": "Aapki visit request abhi hamari team ke confirmation ka wait kar rahi hai. Update aate hi main yahin bata dunga."
+  },
+  "confirmed": {
+    "en": "Good news: your site visit on {when} is confirmed. We look forward to seeing you.",
+    "hinglish": "Khushkhabri: aapki {when} ki site visit confirm ho gayi hai. Aapka intezaar rahega."
+  },
+  "rejected": {
+    "en": "Sorry, we couldn't confirm the visit on {when}. Would you like to pick another time?",
+    "hinglish": "Maaf kijiye, {when} ki visit confirm nahi ho saki. Kya aap koi aur time chunna chahenge?"
+  },
+  "booked": {
+    "en": "Done. Your site visit to {project} is booked for {when}. We look forward to seeing you.",
+    "hinglish": "Ho gaya. {project} ki aapki site visit {when} ke liye book ho gayi hai. Aapka intezaar rahega."
+  },
+  "moved": {
+    "en": "Done. I've moved your visit: {project} is now booked for {when}.",
+    "hinglish": "Ho gaya. Aapki visit badal di hai: {project} ab {when} ke liye book hai."
+  },
+  "cancelled_by_you": {
+    "en": "I've cancelled your visit to {project} on {when}. Would you like to pick another time?",
+    "hinglish": "Maine {project} ki aapki {when} wali visit cancel kar di hai. Kya aap koi aur time chunna chahenge?"
+  },
+  "too_many_visits": {
+    "en": "You already have a few visits coming up, so I haven't booked another one for {when}. Ask me to connect you with our team if you need more.",
+    "hinglish": "Aapki kuch visits pehle se book hain, isliye maine {when} ki nayi visit book nahi ki. Zaroorat ho to main aapko hamari team se connect kar sakta hoon."
+  },
+  "cancelled": {
+    "en": "Sorry, our team had to cancel your site visit on {when}. Would you like to pick another time?",
+    "hinglish": "Maaf kijiye, hamari team ko aapki {when} ki site visit cancel karni padi. Kya aap koi aur time chunna chahenge?"
+  },
+  "payment_refusal": {
+    "en": "For your security, I can't take or handle any payments, card, UPI or bank details in this chat, so please don't share them here. A member of our team will contact you to explain the official booking process.",
+    "hinglish": "Aapki suraksha ke liye main is chat mein koi payment, card, UPI ya bank details nahi le sakta, isliye kripya unhe yahan share na karein. Hamari team ka member aapse sampark karke official booking process samjha dega."
+  },
+  "community_refusal": {
+    "en": "I can't filter or recommend homes by religion, caste or community. I'm happy to search by budget, size, location, amenities or possession date instead. What matters most to you?",
+    "hinglish": "Main religion, caste ya community ke aadhaar par ghar filter ya recommend nahi kar sakta. Budget, size, location, amenities ya possession date ke hisaab se zaroor madad kar sakta hoon. Aapke liye sabse zaroori kya hai?"
+  },
+  "verify_fallback": {
+    "en": "I want to be sure you get accurate details, so I'll confirm this with our team and get back to you shortly.",
+    "hinglish": "Main chahta hoon ki aapko sahi jaankari mile, isliye main hamari team se confirm karke jaldi aapko bata dunga."
+  },
+  "stale_note": {
+    "en": "Note: these details were last updated on {as_of}. I'll confirm the latest price and availability with our team before you decide.",
+    "hinglish": "Dhyan dein: ye details {as_of} ko last update hui thi. Aapke decide karne se pehle main latest price aur availability team se confirm kar lunga."
+  },
+  "expired": {
+    "en": "That visit request timed out before it was confirmed. Please pick a time again and I'll resend it.",
+    "hinglish": "Woh visit request confirm hone se pehle expire ho gayi. Kripya time dobara chunein, main phir se bhej dunga."
+  },
+  "reminder_subject": {
+    "en": "[{company}] Reminder: your site visit, {when}",
+    "hinglish": "[{company}] Yaad dilana: aapki site visit, {when}"
+  },
+  "reminder_body": {
+    "en": "This is a reminder of your site visit.\n\n{project}\n{when}\n\nIf you can no longer make it, please cancel from your chat so the time is free for someone else.\n",
+    "hinglish": "Yeh aapki site visit ka reminder hai.\n\n{project}\n{when}\n\nAgar aap nahi aa paayenge, to kripya chat se visit cancel kar dein taaki woh time kisi aur ko mil sake.\n"
+  },
+  "followup_subject": {
+    "en": "[{company}] A note about your home search",
+    "hinglish": "[{company}] Aapki ghar ki talaash ke baare mein"
+  },
+  "followup_footer": {
+    "en": "To reply, continue your chat with {company}: {link}\nIf you would rather not hear from us, just tell the assistant to stop messages.",
+    "hinglish": "Jawab dene ke liye {company} ke saath apni chat jaari rakhein: {link}\nAgar aap messages nahi chahte, to assistant ko bas \"stop messages\" bol dein."
+  }
+}
