@@ -17,7 +17,13 @@ type Lead = {
   score_reasons: { label: string; points: number }[];
   updated_at: string;
   deletion_due: string | null;
+  outcome: "bought" | "lost" | "deciding" | null;
+  outcome_note: string | null;
+  outcome_suggestion: { outcome: "bought" | "lost" | "deciding"; quote: string; reason: string } | null;
 };
+type Counts = { bought: number; lost: number; labelled: number; needed: number; min_each: number; ready_to_learn: boolean; suggestions_waiting: number };
+const outcomeTone = { bought: "green", lost: "slate", deciding: "amber" } as const;
+const outcomeText = { bought: "Bought", lost: "Lost", deciding: "Still deciding" } as const;
 const bandTone = { hot: "rose", warm: "amber", cold: "slate" } as const;
 type Brief = { body: string; verified: boolean } | null;
 type Detail = { lead: Lead; visits: { id: number; status: string; project: string; starts_at: string }[]; brief: Brief };
@@ -31,6 +37,7 @@ export default function Leads() {
     [api, byScore],
     30_000,
   );
+  const counts = useLoad(() => api.get<Counts>("/v1/staff/outcomes"), [api, byScore], 60_000);
   const [selected, setSelected] = useState<number | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const save = (format: "csv" | "crm") =>
@@ -57,6 +64,15 @@ export default function Leads() {
       <p className="mb-3 text-xs text-slate-500">
         These files hold buyers' phone numbers and emails. "For CRM" uses the column names HubSpot and Zoho recognise.
       </p>
+      {counts.data && (
+        <p className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+          Outcomes recorded: <b>{counts.data.bought}</b> bought, <b>{counts.data.lost}</b> lost.{" "}
+          {counts.data.ready_to_learn
+            ? "That is enough to teach a prediction model."
+            : `A prediction model needs ${counts.data.needed} (at least ${counts.data.min_each} of each) before it is worth training; ${counts.data.labelled} so far.`}
+          {counts.data.suggestions_waiting > 0 && ` ${counts.data.suggestions_waiting} suggestion(s) waiting for you.`}
+        </p>
+      )}
       {exportError && <Alert>{exportError}</Alert>}
       {error && <Alert>{error}</Alert>}
       {data?.leads.length === 0 && <Empty>No leads yet. They appear when buyers chat.</Empty>}
@@ -72,6 +88,8 @@ export default function Leads() {
                   <span className="font-medium">{l.name ?? "Unnamed buyer"}</span>
                   <span className="flex gap-1.5">
                     {l.deletion_due && <Badge tone="rose">Deletion requested</Badge>}
+                    {l.outcome_suggestion && !l.outcome && <Badge tone="indigo">Suggestion</Badge>}
+                    {l.outcome && <Badge tone={outcomeTone[l.outcome]}>{outcomeText[l.outcome]}</Badge>}
                     {l.band && (
                       <Badge tone={bandTone[l.band]}>
                         {label(l.band)} {l.score}
@@ -117,6 +135,26 @@ function LeadDetail({ id }: { id: number }) {
       setFailure((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function setOutcome(outcome: Lead["outcome"], note?: string) {
+    setFailure(null);
+    try {
+      await api.post(`/v1/staff/leads/${id}/outcome`, { outcome, note: note || null });
+      await detail.refresh();
+    } catch (e) {
+      setFailure((e as Error).message);
+    }
+  }
+
+  async function answerSuggestion(action: "accept" | "dismiss") {
+    setFailure(null);
+    try {
+      await api.post(`/v1/staff/leads/${id}/outcome/suggestion`, { action });
+      await detail.refresh();
+    } catch (e) {
+      setFailure((e as Error).message);
     }
   }
 
@@ -168,6 +206,50 @@ function LeadDetail({ id }: { id: number }) {
             {dateTime(v.starts_at)}
           </p>
         ))}
+      </Card>
+      <Card className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-medium">What happened in the end?</h3>
+          {d.lead.outcome && <Badge tone={outcomeTone[d.lead.outcome]}>{outcomeText[d.lead.outcome]}</Badge>}
+        </div>
+        {d.lead.outcome_suggestion && (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm">
+            <p className="font-medium text-indigo-900">
+              The assistant thinks: {outcomeText[d.lead.outcome_suggestion.outcome].toLowerCase()}
+            </p>
+            <p className="mt-1 italic text-slate-700">"{d.lead.outcome_suggestion.quote}"</p>
+            <p className="mt-1 text-xs text-slate-500">{d.lead.outcome_suggestion.reason} It is only a guess: you decide.</p>
+            <div className="mt-2 flex gap-2">
+              <Button onClick={() => void answerSuggestion("accept")}>Yes, record it</Button>
+              <Button variant="ghost" onClick={() => void answerSuggestion("dismiss")}>
+                No
+              </Button>
+            </div>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {(["bought", "lost", "deciding"] as const).map((o) => (
+            <Button
+              key={o}
+              variant={d.lead.outcome === o ? "primary" : "ghost"}
+              onClick={() => {
+                const note = o === "lost" ? (prompt("Why did they not buy? (optional)") ?? undefined) : undefined;
+                void setOutcome(o, note);
+              }}
+            >
+              {outcomeText[o]}
+            </Button>
+          ))}
+          {d.lead.outcome && (
+            <Button variant="ghost" onClick={() => void setOutcome(null)}>
+              Not known yet
+            </Button>
+          )}
+        </div>
+        {d.lead.outcome_note && <p className="text-sm text-slate-600">{d.lead.outcome_note}</p>}
+        <p className="text-xs text-slate-500">
+          "Not known yet" and "still deciding" are never counted as lost. Bought and lost stop follow-ups.
+        </p>
       </Card>
       <Card>
         <div className="flex items-center justify-between">
