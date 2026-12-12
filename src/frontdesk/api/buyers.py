@@ -4,6 +4,8 @@
     POST /v1/buyers/login     email, password               -> session token
     POST /v1/buyers/logout
     GET  /v1/buyers/me
+    POST /v1/buyers/google    Google sign-in token          -> session token (or "needs_profile")
+    GET  /v1/auth/config      which sign-in options are on
 
 The token goes in `X-Buyer-Token`. Only its sha256 is stored. Passwords are stored as
 salted scrypt hashes. Email addresses are not verified yet.
@@ -21,6 +23,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from frontdesk.api import google
 from frontdesk.api.auth import ApiError, sha256
 from frontdesk.db.models import Buyer, BuyerSession
 from frontdesk.privacy import consent
@@ -40,6 +43,14 @@ class SignupIn(LoginIn):
     name: str = Field(min_length=1, max_length=80)
     phone: str = Field(min_length=10, max_length=20)
     # Must be ticked by the buyer (see frontdesk.privacy). Follow-ups are a separate, optional yes.
+    accepted_privacy: bool = False
+    followups: bool = False
+
+
+class GoogleIn(BaseModel):
+    credential: str = Field(min_length=20, max_length=4096)
+    # Only needed the first time, when there is no account yet.
+    phone: str | None = Field(None, max_length=20)
     accepted_privacy: bool = False
     followups: bool = False
 
@@ -146,3 +157,54 @@ def register_buyer_routes(app: FastAPI, engine, db, throttle, client_ip, cfg) ->
         if a is None:
             raise ApiError(401, "sign_in_required", "Sign in to continue.")
         return {"name": a.name, "email": a.email}
+
+    @app.get("/v1/auth/config")
+    def auth_config():
+        return {"google_client_id": cfg.google_client_id or None}
+
+    @app.post("/v1/buyers/google")
+    def google_signin(body: GoogleIn, request: Request, s: Session = Depends(db)):
+        throttle(f"auth:{client_ip(request)}", AUTH_RATE)
+        verify = getattr(app.state, "google_verifier", None) or google.verify
+        try:
+            who = verify(body.credential, cfg.google_client_id)
+        except google.GoogleError:
+            raise ApiError(
+                401, "google_failed", "Google sign-in did not work. Try again."
+            ) from None
+        b = s.scalars(select(Buyer).where(Buyer.google_sub == who["sub"])).first()
+        if b is not None:
+            return start_session(s, b)
+        if s.scalars(select(Buyer.id).where(Buyer.email == who["email"])).first() is not None:
+            # Email addresses on password accounts are not verified, so the two are never merged.
+            raise ApiError(
+                409,
+                "email_taken",
+                "That email already has a password account. Sign in with your password.",
+            )
+        name = who["name"] or who["email"].split("@")[0]
+        if body.phone is None:  # first time: ask for the rest
+            return {"needs_profile": True, "name": name, "email": who["email"]}
+        phone = normalise_indian_phone(body.phone)
+        if phone is None:
+            raise ApiError(422, "bad_phone", "Enter a 10-digit Indian mobile number.")
+        if cfg.consent_required and not body.accepted_privacy:
+            raise ApiError(
+                422, "privacy_consent_required", "Please agree to how we use your details."
+            )
+        b = Buyer(
+            email=who["email"],
+            name=name[:80],
+            phone=phone,
+            password_hash=hash_password(secrets.token_urlsafe(24)),  # nobody knows it
+            google_sub=who["sub"],
+        )
+        s.add(b)
+        try:
+            s.flush()
+        except IntegrityError:
+            s.rollback()
+            raise ApiError(409, "email_taken", "That account already exists. Try again.") from None
+        if body.accepted_privacy:
+            consent.record(s, None, None, b.id, body.followups, engine.deps.clock())
+        return start_session(s, b)

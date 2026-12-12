@@ -291,17 +291,17 @@ def create_app(
         with factory() as s:
             yield s
 
-    def buyer(
+    def check_buyer(
         request: Request,
-        s: Session = Depends(db),
-        x_site_key: str | None = Header(None),
-        x_company: str | None = Header(None),
-        x_buyer_token: str | None = Header(None),
-        origin: str | None = Header(None),
+        s: Session,
+        x_site_key: str | None,
+        x_company: str | None,
+        x_buyer_token: str | None,
+        origin: str | None,
+        bucket: str,
+        limit: int,
     ) -> BuyerCtx:
-        throttle(
-            f"ip:{client_ip(request)}", cfg.chat_rate_per_ip
-        )  # before auth: slows key guessing
+        throttle(f"{bucket}:{client_ip(request)}", limit)  # before auth: slows key guessing
         ctx = authenticate_buyer(s, x_site_key, origin, x_company)
         if x_site_key:
             return ctx
@@ -310,6 +310,32 @@ def create_app(
             raise ApiError(401, "sign_in_required", "Sign in to chat with this company.")
         contact = {"name": account.name, "phone": account.phone, "email": account.email}
         return BuyerCtx(ctx.tenant_id, contact)
+
+    def buyer(
+        request: Request,
+        s: Session = Depends(db),
+        x_site_key: str | None = Header(None),
+        x_company: str | None = Header(None),
+        x_buyer_token: str | None = Header(None),
+        origin: str | None = Header(None),
+    ) -> BuyerCtx:
+        return check_buyer(
+            request, s, x_site_key, x_company, x_buyer_token, origin, "ip", cfg.chat_rate_per_ip
+        )
+
+    def buyer_polling(
+        request: Request,
+        s: Session = Depends(db),
+        x_site_key: str | None = Header(None),
+        x_company: str | None = Header(None),
+        x_buyer_token: str | None = Header(None),
+        origin: str | None = Header(None),
+    ) -> BuyerCtx:
+        """For the 'what step is it on' check, which the page repeats every second or so.
+        Its own, higher limit, so it never uses up the allowance for real messages."""
+        return check_buyer(
+            request, s, x_site_key, x_company, x_buyer_token, origin, "poll", cfg.poll_rate_per_ip
+        )
 
     def staff(
         request: Request,
@@ -404,6 +430,15 @@ def create_app(
             "lang": r.lang,
             "last_message_id": last,
         }
+
+    @app.get("/v1/chat/{conv_id}/progress")
+    def chat_progress(conv_id: str, ctx: BuyerCtx = Depends(buyer_polling)):
+        """Which step the reply is on (reading, lookup, writing...), or null. No chat text."""
+        try:
+            tid = engine.thread_id(ctx.tenant_id, conv_id)
+        except ValueError as e:
+            raise ApiError(400, "invalid_request", str(e)) from None
+        return {"stage": engine.deps.progress.get(tid)}
 
     @app.get("/v1/chat/{conv_id}/messages")
     def chat_messages(

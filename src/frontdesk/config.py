@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     # API
     max_message_chars: int = 2000
     chat_rate_per_ip: int = 30  # requests / minute
+    poll_rate_per_ip: int = 180  # progress checks / minute (the page asks about once a second)
     chat_rate_per_conversation: int = 12  # requests / minute
     staff_rate_per_token: int = 120  # requests / minute
     trust_proxy_headers: bool = False  # honour X-Forwarded-For (only behind a trusted proxy)
@@ -122,6 +123,9 @@ class Settings(BaseSettings):
     followup_max_chars: int = 600
     followup_window_start_hour: int = 9  # IST: nothing is drafted or sent outside this window
     followup_window_end_hour: int = 20
+
+    # Sign in with Google (optional: empty -> the button is hidden). Public id only, no secret.
+    google_client_id: str = ""
 
     # Langfuse tracing (optional: no keys -> tracing is a no-op)
     langfuse_public_key: str = ""

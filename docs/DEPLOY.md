@@ -12,6 +12,7 @@ Never put keys in the repository or paste them into a chat.
 | `GEMINI_API_KEY` | Google AI Studio | For knowledge search by meaning |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` | Langfuse project settings | For tracing |
 | `COMPOSIO_API_KEY`, `COMPOSIO_USER_ID` | Composio dashboard | For email |
+| `GOOGLE_CLIENT_ID` | Google Cloud Console (see below) | For "Continue with Google" |
 
 For Composio: connect Gmail using a **dedicated** mailbox, not a personal one. The default
 connection grants access to the whole mailbox. `COMPOSIO_USER_ID` is the user id you
@@ -100,6 +101,19 @@ docker compose --profile dev run --rm app python -m frontdesk.tenants set-origin
 2. Ask to book a visit with a name and phone number. An email should arrive.
 3. Approve it at `https://<domain>/staff`; the chat should update by itself.
 
-## Fallback: Railway or any Docker host
+## Railway (API in Docker)
 
-The `Dockerfile` serves the API on `$PORT`. Set the same environment variables.
+Railway can run the API instead of FastAPI Cloud, using the `Dockerfile`.
+
+1. New Project -> Deploy from GitHub repo -> pick this repository. Railway finds the `Dockerfile`.
+2. Variables tab: add the variables from step 4 above. Railway sets `PORT` itself; the image already listens on it.
+3. Settings -> Networking -> Generate Domain. Check `https://<domain>/readyz` returns `{"status":"ready"}`.
+4. Keep `EMBEDDING_PROVIDER=gemini` unless the service has about 1 GB of memory or more (the local model is loaded into memory).
+5. Run the migrations and the seed once against Supabase from your machine (steps 2 and 3), not from Railway.
+6. Deploy the web app on Vercel as in step 6, with `VITE_API_URL` set to the Railway domain.
+
+## Sign in with Google (optional)
+
+Google Cloud Console -> APIs & Services -> Credentials -> Create credentials -> OAuth client ID -> Web application.
+Add `http://localhost:3000` and your Vercel domain under **Authorized JavaScript origins** (no redirect URI is needed).
+Put the Client ID in `GOOGLE_CLIENT_ID` on the API. Apply migration 0016 first. With the variable empty, the button is hidden.

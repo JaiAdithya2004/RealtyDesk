@@ -249,3 +249,35 @@ def test_small_talk_skips_the_second_check_but_facts_do_not(engine, seeded):
         assert llm.count("Critique") == 2
     finally:
         close_checkpointer(saver)
+
+
+# ------------------------------------------------------------------ progress while replying
+def test_progress_remembers_the_step_and_forgets_it():
+    from frontdesk.engine.progress import Progress
+
+    now = [0.0]
+    p = Progress(clock=lambda: now[0])
+    assert p.get("t") is None
+    p.set("t", "lookup")
+    assert p.get("t") == "lookup"
+    p.set(None, "lookup")  # no chat id: ignored
+    p.clear("t")
+    assert p.get("t") is None
+    p.set("t", "writing")
+    now[0] = 1000.0  # long ago: not shown
+    assert p.get("t") is None
+
+
+def test_each_model_step_reports_where_the_chat_is():
+    from frontdesk.engine.graph import _traced
+    from frontdesk.engine.progress import STAGES, Progress
+    from frontdesk.observability import NoopTracer
+
+    seen = {}
+    p = Progress()
+    for node, stage in STAGES.items():
+        _traced(NoopTracer(), node, lambda state: {}, p)({"thread_id": "t1"})
+        seen[node] = p.get("t1")
+        assert seen[node] == stage
+    _traced(NoopTracer(), "send", lambda state: {}, p)({"thread_id": "t1"})  # not a visible step
+    assert p.get("t1") == STAGES["reflect"]

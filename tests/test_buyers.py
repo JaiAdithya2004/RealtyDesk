@@ -163,3 +163,122 @@ def test_hiding_covers_single_facts_and_recommendation_text():
     rec = {"data": [{"bhk": 2, "price_inr": 1, "reasons": ["₹85 L is within budget"]}]}
     assert hide(rec, ["price"]) == {"data": [{"bhk": 2}]}
     assert hide(rec, []) == rec
+
+
+# ------------------------------------------------------------------ Google sign-in
+CID = "cid.apps.googleusercontent.com"
+TOKEN = "ok-token-" + "x" * 30
+
+
+def google_client(make_client, **who):  # noqa: F811
+    """A client where Google 'says' the token belongs to this person."""
+    from frontdesk.api import google
+
+    person = {
+        "sub": f"g-{uuid.uuid4().hex[:10]}",
+        "email": f"gina-{uuid.uuid4().hex[:8]}@example.com",
+        "name": "Gina Rao",
+        **who,
+    }
+
+    def verifier(credential, client_id):
+        if not credential.startswith("ok-token-") or client_id != CID:
+            raise google.GoogleError("rejected")
+        return person
+
+    c = make_client(google_client_id=CID)
+    c.app.state.google_verifier = verifier
+    return c, person
+
+
+def test_auth_config_shows_google_only_when_set(make_client):  # noqa: F811
+    assert make_client().get("/v1/auth/config").json() == {"google_client_id": None}
+    assert make_client(google_client_id=CID).get("/v1/auth/config").json() == {
+        "google_client_id": CID
+    }
+
+
+def test_google_first_time_asks_for_phone_then_creates_the_account(make_client):  # noqa: F811
+    c, who = google_client(make_client)
+    r = c.post("/v1/buyers/google", json={"credential": TOKEN})
+    assert r.status_code == 200 and r.json() == {
+        "needs_profile": True,
+        "name": "Gina Rao",
+        "email": who["email"],
+    }
+    r = c.post("/v1/buyers/google", json={"credential": TOKEN, "phone": "98765 43210"})
+    assert r.status_code == 200 and r.json()["buyer"]["email"] == who["email"]
+    token = r.json()["token"]
+    assert c.get("/v1/buyers/me", headers={"X-Buyer-Token": token}).json()["email"] == who["email"]
+    # Second visit: straight in, no questions.
+    again = c.post("/v1/buyers/google", json={"credential": TOKEN})
+    assert again.status_code == 200 and "token" in again.json()
+
+
+def test_google_account_cannot_be_used_with_a_password(make_client, engine):  # noqa: F811
+    c, who = google_client(make_client)
+    c.post("/v1/buyers/google", json={"credential": TOKEN, "phone": "98765 43210"})
+    for guess in ("a-long-password", ""):
+        r = c.post("/v1/buyers/login", json={"email": who["email"], "password": guess or "x" * 12})
+        assert r.status_code == 401
+
+
+def test_google_never_takes_over_a_password_account(make_client):  # noqa: F811
+    c, who = google_client(make_client)
+    new_buyer(c, email=who["email"])
+    r = c.post("/v1/buyers/google", json={"credential": TOKEN, "phone": "98765 43210"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "email_taken"
+
+
+def test_google_new_account_needs_a_valid_phone_and_consent(make_client):  # noqa: F811
+    c, _ = google_client(make_client)
+    assert (
+        c.post("/v1/buyers/google", json={"credential": TOKEN, "phone": "123"}).status_code == 422
+    )
+    c2 = make_client(google_client_id=CID, consent_required=True)
+    c2.app.state.google_verifier = c.app.state.google_verifier
+    r = c2.post("/v1/buyers/google", json={"credential": TOKEN, "phone": "98765 43210"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "privacy_consent_required"
+    ok = c2.post(
+        "/v1/buyers/google",
+        json={"credential": TOKEN, "phone": "98765 43210", "accepted_privacy": True},
+    )
+    assert ok.status_code == 200
+
+
+def test_google_rejects_a_bad_token_and_a_missing_client_id(make_client):  # noqa: F811
+    c, _ = google_client(make_client)
+    r = c.post("/v1/buyers/google", json={"credential": "forged-" + "y" * 30})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "google_failed"
+    off = make_client()  # no GOOGLE_CLIENT_ID: the real check refuses everything
+    assert off.post("/v1/buyers/google", json={"credential": TOKEN}).status_code == 401
+
+
+def test_google_token_checks(monkeypatch):
+    """The real checker: wrong app, unverified email and rejected tokens are all refused."""
+    import httpx
+
+    from frontdesk.api import google
+
+    def answer(status, body):
+        monkeypatch.setattr(google.httpx, "get", lambda *a, **k: httpx.Response(status, json=body))
+
+    good = {
+        "aud": CID,
+        "iss": "accounts.google.com",
+        "email_verified": "true",
+        "sub": "1",
+        "email": "A@Example.com",
+        "name": " Gina  Rao ",
+    }
+    answer(200, good)
+    assert google.verify("t", CID) == {"sub": "1", "email": "a@example.com", "name": "Gina Rao"}
+    for bad in ({"aud": "other"}, {"iss": "evil.com"}, {"email_verified": "false"}, {"sub": ""}):
+        answer(200, {**good, **bad})
+        with pytest.raises(google.GoogleError):
+            google.verify("t", CID)
+    answer(400, {"error": "invalid_token"})
+    with pytest.raises(google.GoogleError):
+        google.verify("t", CID)
+    with pytest.raises(google.GoogleError):
+        google.verify("t", "")

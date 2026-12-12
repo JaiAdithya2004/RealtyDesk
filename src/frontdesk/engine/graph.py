@@ -35,6 +35,7 @@ from frontdesk.db.models import Lead, Project, Slot, Tenant, Visit
 from frontdesk.engine import guards, prompts, templates
 from frontdesk.engine.llm import LLM, LLMError, Msg
 from frontdesk.engine.memory import recall
+from frontdesk.engine.progress import STAGES, Progress
 from frontdesk.engine.schemas import Critique, ToolDecision, Understanding
 from frontdesk.engine.state import AgentState
 from frontdesk.engine.store import add_message, record_guard_event
@@ -81,14 +82,17 @@ class Deps:
     # "always": every drafted reply gets a second model call to check it.
     # "smart": skip it for replies with no looked-up facts or numbers (greetings, thanks).
     review: str = "always"
+    progress: Progress = field(default_factory=Progress)  # what step each chat is on
 
 
 # Only these keys of a node's output are copied into a trace: no free text, no PII.
 _TRACE_KEYS = ("intent", "lang", "guard_action", "guard_flags", "status", "approval", "llm_failed")
 
 
-def _traced(tracer: Tracer, name: str, fn):
+def _traced(tracer: Tracer, name: str, fn, progress: Progress | None = None):
     def run(state):
+        if progress is not None and name in STAGES:
+            progress.set(state.get("thread_id"), STAGES[name])
         with tracer.span(f"node.{name}") as h:
             try:
                 out = fn(state)
@@ -643,7 +647,7 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         "send": send, "await_approval": await_approval, "finalize_visit": finalize_visit,
         "confirm_cancel": confirm_cancel,
     }.items():  # fmt: skip
-        g.add_node(name, _traced(deps.tracer, name, fn))
+        g.add_node(name, _traced(deps.tracer, name, fn, deps.progress))
 
     g.add_edge(START, "pre_guards")
     g.add_conditional_edges("pre_guards", after_pre, ["understand", "handoff", "post_guards"])

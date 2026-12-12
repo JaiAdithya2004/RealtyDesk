@@ -25,6 +25,14 @@ function conversationId(siteKey: string): string {
 
 /** From the directory (/c/company) a buyer signs in first. A company's own link
     (/chat/key) is open. */
+const STAGE_TEXT: Record<string, string> = {
+  reading: "Reading your message…",
+  planning: "Working out what you need…",
+  lookup: "Looking up homes and visit times…",
+  writing: "Writing your reply…",
+  checking: "Double-checking the details…",
+};
+
 export default function ChatPage() {
   const { siteKey, companyId } = useParams();
   const buyer = useBuyer();
@@ -112,6 +120,28 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
     end.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, pending]);
 
+  // While a reply is being made, ask the server which step it is on and say so.
+  const [stage, setStage] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pending) {
+      setStage(null);
+      setSlow(false);
+      return;
+    }
+    const slowTimer = setTimeout(() => setSlow(true), 12_000);
+    const t = setInterval(() => {
+      api
+        .get<{ stage: string | null }>(`/v1/chat/${convId}/progress`)
+        .then((r) => setStage(r.stage))
+        .catch(() => {});
+    }, 1200);
+    return () => {
+      clearInterval(t);
+      clearTimeout(slowTimer);
+    };
+  }, [pending, api, convId]);
+
   async function send(text: string) {
     const message = text.trim();
     if (!message || pending) return;
@@ -191,7 +221,9 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
         {pending && (
           <>
             <Bubble role="buyer" text={pending} />
-            <div className="w-fit animate-pulse rounded-2xl bg-slate-100 px-4 py-2 text-sm text-slate-500">typing…</div>
+            <div className="w-fit animate-pulse rounded-2xl bg-slate-100 px-4 py-2 text-sm text-slate-500">
+              {slow ? "Still working on it, this can take a few seconds…" : (STAGE_TEXT[stage ?? ""] ?? "typing…")}
+            </div>
           </>
         )}
         <div ref={end} />

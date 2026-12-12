@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { visitorApi } from "../api";
 import { saveBuyer } from "../buyer";
+import { GoogleButton } from "../components/GoogleButton";
 import { Header } from "../components/Site";
 import { Alert, Button, Card, Field, inputClass } from "../ui";
 
@@ -18,6 +19,35 @@ export default function SignIn() {
   const [followups, setFollowups] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [googleId, setGoogleId] = useState<string | null>(null);
+  // Set once Google has vouched for someone with no account here yet; we then ask for a phone number.
+  const [pending, setPending] = useState<{ credential: string; name: string; email: string } | null>(null);
+  const [gPhone, setGPhone] = useState("");
+  useEffect(() => {
+    visitorApi()
+      .get<{ google_client_id: string | null }>("/v1/auth/config")
+      .then((c) => setGoogleId(c.google_client_id))
+      .catch(() => setGoogleId(null));
+  }, []);
+  const googleFailed = useCallback((m: string) => setError(m), []);
+
+  async function finishGoogle(credential: string, extra: Record<string, unknown> = {}) {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await visitorApi().post<Session & { needs_profile?: boolean; name?: string; email?: string }>("/v1/buyers/google", { credential, ...extra });
+      if (r.needs_profile) {
+        setPending({ credential, name: r.name ?? "", email: r.email ?? "" });
+        setBusy(false);
+        return;
+      }
+      saveBuyer({ token: r.token, ...r.buyer });
+      navigate(next, { replace: true });
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
   const set = (key: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [key]: e.target.value });
 
   async function submit(e: React.FormEvent) {
@@ -44,6 +74,53 @@ export default function SignIn() {
           <p className="mt-1 text-sm text-slate-500">
             {creating ? "Free. See prices, chat with companies and book visits." : "Sign in to carry on."}
           </p>
+          {pending ? (
+            <form
+              className="mt-5 space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void finishGoogle(pending.credential, { phone: gPhone, accepted_privacy: agreed, followups });
+              }}
+            >
+              <p className="text-sm">
+                Signing up as <b>{pending.name}</b> ({pending.email}). One more thing:
+              </p>
+              <Field label="Mobile number" hint="The company uses this if your visit changes.">
+                <input required type="tel" autoComplete="tel" value={gPhone} onChange={(e) => setGPhone(e.target.value)} placeholder="98765 43210" className={inputClass} />
+              </Field>
+              <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
+                <label className="flex items-start gap-2">
+                  <input required type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-1" />
+                  <span>
+                    I agree to how my details are used, as explained in the{" "}
+                    <Link to="/privacy" target="_blank" className="underline">
+                      privacy notice
+                    </Link>
+                    .
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-slate-600">
+                  <input type="checkbox" checked={followups} onChange={(e) => setFollowups(e.target.checked)} className="mt-1" />
+                  <span>Optional: companies may message me with follow-ups about homes I looked at.</span>
+                </label>
+              </div>
+              {error && <Alert>{error}</Alert>}
+              <Button className="w-full" disabled={busy || !agreed}>
+                {busy ? "Please wait…" : "Create account"}
+              </Button>
+            </form>
+          ) : (
+            <>
+              {googleId && (
+                <div className="mt-5">
+                  <GoogleButton clientId={googleId} onToken={(t) => void finishGoogle(t)} onError={googleFailed} />
+                  <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
+                    <span className="h-px flex-1 bg-slate-200" />
+                    or use email
+                    <span className="h-px flex-1 bg-slate-200" />
+                  </div>
+                </div>
+              )}
           <form onSubmit={submit} className="mt-5 space-y-3">
             {creating && (
               <>
@@ -93,6 +170,8 @@ export default function SignIn() {
               {busy ? "Please wait…" : creating ? "Create account" : "Sign in"}
             </Button>
           </form>
+            </>
+          )}
           <button
             className="mt-4 w-full text-center text-sm text-muted underline hover:text-ink"
             onClick={() => {

@@ -103,6 +103,12 @@ class Engine:
 
         # Card/UPI/Aadhaar/PAN never reach storage, the checkpoint, a model, or a trace.
         clean, sensitive = guards.redact(text)
+        try:
+            return self._handle(tenant_id, tid, clean, sensitive, text, contact)
+        finally:
+            self.deps.progress.clear(tid)
+
+    def _handle(self, tenant_id, tid, clean, sensitive, text, contact) -> TurnResult:
         with (
             self._lock(tid),
             self.deps.tracer.trace(

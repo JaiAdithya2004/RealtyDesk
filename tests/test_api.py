@@ -350,3 +350,21 @@ def test_double_submit_on_one_conversation_is_serialised(client, llm):
         m["role"] for m in client.get(f"/v1/chat/{c}/messages", headers=BUYER).json()["messages"]
     ]
     assert out == [200, 200] and roles == ["buyer", "agent", "buyer", "agent"]
+
+
+def test_progress_endpoint_is_empty_when_no_reply_is_being_made(client, llm):
+    conv = new_conv()
+    assert client.get(f"/v1/chat/{conv}/progress", headers=BUYER).json() == {"stage": None}
+    script_simple(llm)
+    say(client, conv)  # a finished turn leaves nothing behind
+    assert client.get(f"/v1/chat/{conv}/progress", headers=BUYER).json() == {"stage": None}
+    assert client.get("/v1/chat/short/progress", headers=BUYER).status_code in (200, 400)
+    assert client.get(f"/v1/chat/{conv}/progress").status_code == 401
+
+
+def test_checking_progress_does_not_use_up_the_chat_allowance(make_client):
+    c = make_client(chat_rate_per_ip=5)
+    conv = new_conv()
+    for _ in range(20):  # far more than 5, as a page waiting on a slow reply would
+        assert c.get(f"/v1/chat/{conv}/progress", headers=BUYER).status_code == 200
+    assert c.get(f"/v1/chat/{conv}/messages", headers=BUYER).status_code == 200
