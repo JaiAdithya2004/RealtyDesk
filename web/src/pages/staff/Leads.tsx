@@ -16,6 +16,7 @@ type Lead = {
   band: "hot" | "warm" | "cold" | null;
   score_reasons: { label: string; points: number }[];
   updated_at: string;
+  deletion_due: string | null;
 };
 const bandTone = { hot: "rose", warm: "amber", cold: "slate" } as const;
 type Brief = { body: string; verified: boolean } | null;
@@ -31,14 +32,32 @@ export default function Leads() {
     30_000,
   );
   const [selected, setSelected] = useState<number | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const save = (format: "csv" | "crm") =>
+    api
+      .download(`/v1/staff/export/leads?format=${format}`)
+      .then(() => setExportError(null))
+      .catch((e: Error) => setExportError(e.message));
   return (
     <>
       <PageTitle title="Leads" hint="Score is points for what we know about a buyer. Click a lead to see why." />
-      <div className="mb-3">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <Button variant="ghost" onClick={() => setByScore(!byScore)}>
           {byScore ? "Sorted by score (click for latest)" : "Sorted by latest (click for score)"}
         </Button>
+        <span className="ml-auto flex gap-2">
+          <Button variant="ghost" onClick={() => save("csv")}>
+            Download CSV
+          </Button>
+          <Button variant="ghost" onClick={() => save("crm")}>
+            Download for CRM
+          </Button>
+        </span>
       </div>
+      <p className="mb-3 text-xs text-slate-500">
+        These files hold buyers' phone numbers and emails. "For CRM" uses the column names HubSpot and Zoho recognise.
+      </p>
+      {exportError && <Alert>{exportError}</Alert>}
       {error && <Alert>{error}</Alert>}
       {data?.leads.length === 0 && <Empty>No leads yet. They appear when buyers chat.</Empty>}
       <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
@@ -52,6 +71,7 @@ export default function Leads() {
                 <div className="flex justify-between gap-2">
                   <span className="font-medium">{l.name ?? "Unnamed buyer"}</span>
                   <span className="flex gap-1.5">
+                    {l.deletion_due && <Badge tone="rose">Deletion requested</Badge>}
                     {l.band && (
                       <Badge tone={bandTone[l.band]}>
                         {label(l.band)} {l.score}
@@ -100,10 +120,30 @@ function LeadDetail({ id }: { id: number }) {
     }
   }
 
+  async function startDeletion() {
+    if (!confirm("Start deleting this person's data? It is erased within 30 days at the latest, and you can erase it sooner from the Privacy page. Use this when they asked you directly.")) return;
+    setFailure(null);
+    try {
+      await api.post("/v1/staff/privacy/start", { lead_id: id });
+      await detail.refresh();
+    } catch (e) {
+      setFailure((e as Error).message);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <Card>
-        <h2 className="font-semibold">{d.lead.name ?? "Unnamed buyer"}</h2>
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="font-semibold">{d.lead.name ?? "Unnamed buyer"}</h2>
+          {d.lead.deletion_due ? (
+            <Badge tone="rose">Deletion due {dateTime(d.lead.deletion_due)}</Badge>
+          ) : (
+            <button onClick={() => void startDeletion()} className="text-xs text-slate-500 underline hover:text-rose-700">
+              Delete this person's data
+            </button>
+          )}
+        </div>
         <p className="text-sm text-slate-600">
           {d.lead.phone ?? "no phone"} · updated {dateTime(d.lead.updated_at)}
         </p>

@@ -94,6 +94,13 @@ class Settings(BaseSettings):
 
     # Follow-up agent: looks at quiet leads and recent visitors and decides what, if anything,
     # to send. Each company chooses off / ask-me-first / automatic (default: ask first).
+    # Privacy: buyers must agree before chatting; deletion requests are finished within this.
+    consent_required: bool = True
+    deletion_days: int = 30
+    privacy_check_seconds: int = 21600
+    # Company calendars: read their busy times and keep the window of visit times moving.
+    calendar_enabled: bool = True
+    calendar_check_seconds: int = 900
     followups_enabled: bool = True
     followup_check_seconds: int = 1800
     followup_quiet_hours: int = 48  # no message from the buyer for this long

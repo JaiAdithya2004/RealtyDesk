@@ -41,20 +41,35 @@ from frontdesk.api.auth import (
     authenticate_staff,
 )
 from frontdesk.api.buyers import find_account, register_buyer_routes
+from frontdesk.api.calendar_routes import register_calendar_routes
 from frontdesk.api.company_routes import register_company_routes
 from frontdesk.api.data_routes import register_data_routes
 from frontdesk.api.directory import list_companies
+from frontdesk.api.export_routes import register_export_routes
 from frontdesk.api.followup_routes import register_followup_routes
+from frontdesk.api.privacy_routes import enforce as privacy_enforce
+from frontdesk.api.privacy_routes import register_privacy_routes
 from frontdesk.api.ratelimit import RateLimiter, SlidingWindowLimiter
 from frontdesk.api.visit_routes import register_visit_routes
 from frontdesk.config import Settings, get_settings
-from frontdesk.db.models import GuardEvent, Handoff, Lead, Message, Project, Slot, Visit
+from frontdesk.db.models import (
+    DeletionRequest,
+    GuardEvent,
+    Handoff,
+    Lead,
+    Message,
+    Project,
+    Slot,
+    Visit,
+)
 from frontdesk.engine.brief import build_brief, latest_brief
 from frontdesk.engine.service import Engine
 from frontdesk.followups.runner import run_cycle
 from frontdesk.notify import Notifier, get_notifier, messages_for, waiting_on_staff
 from frontdesk.observability import NoopTracer
+from frontdesk.privacy.erase import run_due as erase_due
 from frontdesk.reminders import send_due_reminders
+from frontdesk.schedule.busy import run_cycle as calendar_cycle
 from frontdesk.scoring import band
 
 log = logging.getLogger("frontdesk.api")
@@ -118,9 +133,32 @@ def create_app(
             except Exception:
                 log.warning("follow-up check failed", exc_info=True)
 
+    async def privacy_loop():
+        while True:
+            try:
+                done = await asyncio.to_thread(
+                    erase_due, factory, engine.checkpointer, engine.deps.clock()
+                )
+                if done:
+                    log.info("erased %s data deletion request(s) that were due", done)
+            except Exception:
+                log.warning("deletion check failed", exc_info=True)
+            await asyncio.sleep(cfg.privacy_check_seconds)
+
+    async def calendar_loop():
+        while True:
+            await asyncio.sleep(cfg.calendar_check_seconds)
+            try:
+                await asyncio.to_thread(calendar_cycle, factory, engine.deps.clock())
+            except Exception:
+                log.warning("calendar check failed", exc_info=True)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         loops = []
+        if cfg.calendar_enabled:
+            loops.append(asyncio.create_task(calendar_loop()))
+        loops.append(asyncio.create_task(privacy_loop()))  # a promise to buyers: never optional
         if notifier.enabled and cfg.reminders_enabled:
             loops.append(asyncio.create_task(remind_loop()))
         if cfg.followups_enabled:
@@ -326,6 +364,8 @@ def create_app(
         try:
             tid = engine.thread_id(ctx.tenant_id, body.conv_id)
             account = (ctx.contact or {}).get("email")
+            with factory() as gate:  # agreed to the notice? not waiting to be deleted?
+                privacy_enforce(gate, cfg, ctx.tenant_id, tid, account)
             before = waiting(ctx.tenant_id, tid, account)
             r = engine.handle_message(
                 ctx.tenant_id, body.conv_id, body.message, contact=ctx.contact
@@ -393,8 +433,9 @@ def create_app(
     def me(ctx: StaffCtx = Depends(staff)):
         return {"tenant_id": ctx.tenant_id, "staff_id": ctx.staff_id, "name": ctx.name}
 
-    def lead_row(ld: Lead) -> dict:
+    def lead_row(ld: Lead, deletion_due: datetime | None = None) -> dict:
         return {
+            "deletion_due": _iso(deletion_due),
             "id": ld.id,
             "name": ld.name,
             "phone": ld.phone,
@@ -412,6 +453,18 @@ def create_app(
             "thread_id": ld.thread_id,
             "updated_at": _iso(ld.updated_at),
         }
+
+    def pending_deletions(s: Session, tenant_id: str) -> dict[str, datetime]:
+        """thread -> the day its deletion is due, for leads whose buyer asked to be deleted."""
+        return dict(
+            s.execute(
+                select(DeletionRequest.thread_id, DeletionRequest.due_at).where(
+                    DeletionRequest.tenant_id == tenant_id,
+                    DeletionRequest.status == "pending",
+                    DeletionRequest.thread_id.is_not(None),
+                )
+            ).all()
+        )
 
     def get_lead(s: Session, ctx: StaffCtx, lead_id: int) -> Lead:
         lead = s.scalars(
@@ -436,7 +489,8 @@ def create_app(
         if sort == "score":
             order = [Lead.score.desc().nulls_last(), *order]
         rows = s.scalars(q.order_by(*order).limit(limit)).all()
-        return {"leads": [lead_row(r) for r in rows]}
+        due = pending_deletions(s, ctx.tenant_id)
+        return {"leads": [lead_row(r, due.get(r.thread_id)) for r in rows]}
 
     @app.get("/v1/staff/leads/{lead_id}")
     def lead_detail(lead_id: int, ctx: StaffCtx = Depends(staff), s: Session = Depends(db)):
@@ -455,7 +509,7 @@ def create_app(
         ).all()
         b = latest_brief(s, ctx.tenant_id, lead_id)
         return {
-            "lead": lead_row(lead),
+            "lead": lead_row(lead, pending_deletions(s, ctx.tenant_id).get(lead.thread_id)),
             "visits": [
                 {
                     "id": v.id,
@@ -651,5 +705,8 @@ def create_app(
     register_company_routes(app, engine, staff, db)
     register_visit_routes(app, engine, staff, db)
     register_followup_routes(app, engine, staff, db, notifier, cfg)
-    register_buyer_routes(app, engine, db, throttle, client_ip)
+    register_export_routes(app, staff, db)
+    register_calendar_routes(app, engine, staff, db, cfg)
+    register_buyer_routes(app, engine, db, throttle, client_ip, cfg)
+    register_privacy_routes(app, engine, staff, db, buyer, throttle, client_ip, cfg)
     return app

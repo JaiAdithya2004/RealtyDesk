@@ -19,12 +19,16 @@ from frontdesk.db.models import KbDocument
 from frontdesk.engine import guards
 from frontdesk.money import parse_amounts
 from frontdesk.rag.retrieve import Reranker, search
+from frontdesk.rag.scope import off_topic_similarity
 from frontdesk.tools._common import ToolResult, failure, success, utc
 
 MASK = "[price: ask our team]"
 # "No answer" thresholds, tuned on eval/rag_golden.jsonl (re-tune on real traffic):
 # cosine similarity of the top dense hit, or the cross-encoder score of the top reranked hit.
 MIN_DENSE_SIM = 0.35
+# The question must beat every plainly off-topic phrase by at least this much (cosine).
+# 0 means "closer to the documents than to any off-topic phrase". Embedder independent.
+OFF_TOPIC_MARGIN = 0.0
 MIN_RERANK = -8.0
 MAX_QUERY = 300
 
@@ -93,6 +97,17 @@ def search_knowledge_base(
             hits = []
     elif out.top_dense_sim is not None and out.top_dense_sim < MIN_DENSE_SIM:
         hits = []
+    # Scope check, same embedder both sides: closer to "what is the weather" than to any
+    # passage means the buyer is not asking about our homes. Works for any embedding model.
+    if (
+        hits
+        and embedder is not None
+        and out.query_vec is not None
+        and out.top_dense_sim is not None
+    ):
+        off = off_topic_similarity(embedder, out.query_vec)
+        if off is not None and off + OFF_TOPIC_MARGIN >= out.top_dense_sim:
+            hits = []
 
     passages: list[Passage] = []
     dropped = masked = 0

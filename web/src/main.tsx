@@ -5,7 +5,9 @@ import "./index.css";
 import Chat from "./pages/Chat";
 import Explore from "./pages/Explore";
 import Home from "./pages/Home";
+import Privacy from "./pages/Privacy";
 import Approvals from "./pages/staff/Approvals";
+import Calendar from "./pages/staff/Calendar";
 import Company from "./pages/staff/Company";
 import Data from "./pages/staff/Data";
 import Followups from "./pages/staff/Followups";
@@ -13,6 +15,7 @@ import Handoffs from "./pages/staff/Handoffs";
 import Leads from "./pages/staff/Leads";
 import Listings from "./pages/staff/Listings";
 import Overview from "./pages/staff/Overview";
+import PrivacyRequests from "./pages/staff/Privacy";
 import StaffShell from "./pages/staff/Shell";
 import Visits from "./pages/staff/Visits";
 import SignIn from "./pages/SignIn";
@@ -24,6 +27,7 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/" element={<Home />} />
         <Route path="/explore" element={<Explore />} />
         <Route path="/signin" element={<SignIn />} />
+        <Route path="/privacy" element={<Privacy />} />
         <Route path="/c/:companyId" element={<Chat />} />
         <Route path="/chat/:siteKey" element={<Chat />} />
         <Route path="/staff" element={<StaffShell />}>
@@ -31,11 +35,13 @@ createRoot(document.getElementById("root")!).render(
           <Route path="approvals" element={<Approvals />} />
           <Route path="listings" element={<Listings />} />
           <Route path="company" element={<Company />} />
+          <Route path="calendar" element={<Calendar />} />
           <Route path="leads" element={<Leads />} />
           <Route path="followups" element={<Followups />} />
           <Route path="handoffs" element={<Handoffs />} />
           <Route path="data" element={<Data />} />
           <Route path="visits" element={<Visits />} />
+          <Route path="privacy" element={<PrivacyRequests />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

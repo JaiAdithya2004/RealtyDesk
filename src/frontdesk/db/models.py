@@ -97,6 +97,14 @@ class Tenant(Base):
     hidden_fields: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     # What the follow-up agent may do for this company: off, draft for staff, or send.
     followup_mode: Mapped[str] = mapped_column(Text, server_default=FollowUpMode.APPROVAL.value)
+    # Visit times the company offers (see frontdesk.schedule.config). {} = the default times.
+    calendar: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Secret part of the calendar feed address staff subscribe to in Google/Outlook/Apple.
+    calendar_feed_token: Mapped[str | None] = mapped_column(Text, unique=True)
+    # Private address of the company's own calendar; times in it are kept free of visits.
+    calendar_busy_url: Mapped[str | None] = mapped_column(Text)
+    calendar_busy_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    calendar_busy_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
 
     __table_args__ = (
@@ -213,6 +221,24 @@ class Slot(Base):
         CheckConstraint("ends_at > starts_at", name="ends_after_start"),
         CheckConstraint(_in("status", SlotStatus), name="status_valid"),
         Index("ix_slots_lookup", "tenant_id", "project_id", "status", "starts_at"),
+    )
+
+
+class CalendarBusy(Base):
+    """A time the company is busy, copied from their own calendar (times only)."""
+
+    __tablename__ = "calendar_busy"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey(f"{SCHEMA}.tenants.tenant_id", ondelete="CASCADE")
+    )
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="ends_after_start"),
+        Index("ix_calendar_busy_tenant_id", "tenant_id", "starts_at"),
     )
 
 
@@ -510,3 +536,75 @@ class FollowUp(Base):
         ),
         Index("ix_followups_queue", "tenant_id", "status", "created_at"),
     )
+
+
+class Consent(Base):
+    """What a buyer agreed to. Either one chat (a visitor) or one account (signed in)."""
+
+    __tablename__ = "consents"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    tenant_id: Mapped[str | None] = mapped_column(
+        ForeignKey(f"{SCHEMA}.tenants.tenant_id", ondelete="CASCADE")
+    )
+    thread_id: Mapped[str | None] = mapped_column(Text)
+    buyer_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey(f"{SCHEMA}.buyers.id", ondelete="CASCADE")
+    )
+    notice_version: Mapped[str] = mapped_column(Text)
+    # May we message them with follow-ups about homes they looked at? Separate, off by default.
+    followups: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "(buyer_id IS NOT NULL AND thread_id IS NULL) OR (buyer_id IS NULL AND "
+            "thread_id IS NOT NULL AND tenant_id IS NOT NULL)",
+            name="one_subject",
+        ),
+        Index(
+            "uq_consents_thread", "tenant_id", "thread_id", unique=True,
+            postgresql_where=text("thread_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_consents_buyer", "buyer_id", unique=True,
+            postgresql_where=text("buyer_id IS NOT NULL"),
+        ),
+    )  # fmt: skip
+
+
+class DeletionRequest(Base):
+    """A request to delete someone's data, finished by the due date at the latest."""
+
+    __tablename__ = "deletion_requests"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    scope: Mapped[str] = mapped_column(Text)  # chat: one conversation; account: everything
+    tenant_id: Mapped[str | None] = mapped_column(
+        ForeignKey(f"{SCHEMA}.tenants.tenant_id", ondelete="CASCADE")
+    )
+    thread_id: Mapped[str | None] = mapped_column(Text)
+    buyer_id: Mapped[int | None] = mapped_column(BigInteger)
+    requested_by: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_by: Mapped[str | None] = mapped_column(Text)
+    # How many rows of each kind were removed. No names, numbers or text.
+    summary: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+
+    __table_args__ = (
+        CheckConstraint("scope IN ('chat', 'account')", name="scope_valid"),
+        CheckConstraint("status IN ('pending', 'completed', 'cancelled')", name="status_valid"),
+        CheckConstraint("requested_by IN ('buyer', 'staff', 'agent')", name="requested_by_valid"),
+        Index(
+            "uq_deletion_pending_chat", "tenant_id", "thread_id", unique=True,
+            postgresql_where=text("status = 'pending' AND scope = 'chat'"),
+        ),
+        Index(
+            "uq_deletion_pending_account", "buyer_id", unique=True,
+            postgresql_where=text("status = 'pending' AND scope = 'account'"),
+        ),
+        Index("ix_deletion_requests_due", "status", "due_at"),
+    )  # fmt: skip

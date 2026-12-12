@@ -13,7 +13,7 @@ import csv
 import io
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Literal
 
 from sqlalchemy import select
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from frontdesk.db import models as m
 from frontdesk.db.enums import DataSource, UnitStatus
 from frontdesk.money import parse_amounts
-from frontdesk.timeutil import IST
+from frontdesk.schedule.slots import open_new_slots
 
 COLUMNS = [
     "project_name", "city", "locality", "rera_id", "possession_date", "unit_no", "bhk",
@@ -48,8 +48,6 @@ FACINGS = {
 }  # fmt: skip
 STATUS_SYNONYMS = {"open": "available", "unsold": "available", "booked": "sold"}
 PSF_RANGE = (2_000, 60_000)  # INR per carpet sq ft: outside this is almost certainly a typo
-SLOT_TIMES = [(11, 0), (14, 0), (16, 30)]
-SLOT_MINUTES, SLOT_DAYS = 45, 14
 
 Level = Literal["error", "warning"]
 
@@ -289,27 +287,9 @@ def top_up_visit_slots(db: Session, tenant_id: str, now: datetime) -> int:
 
 
 def add_visit_slots(db: Session, tenant_id: str, project_id: int, now: datetime) -> int:
-    """Open visit times for a project: a few a day for the next two weeks.
-    Times that already exist (free or taken) are left alone."""
-    today = now.astimezone(IST).date()
-    existing = set(
-        db.scalars(
-            select(m.Slot.starts_at).where(
-                m.Slot.tenant_id == tenant_id, m.Slot.project_id == project_id
-            )
-        )
-    )
-    added = 0
-    for d in range(1, SLOT_DAYS + 1):
-        for hh, mm in SLOT_TIMES:
-            start = datetime(*(today + timedelta(days=d)).timetuple()[:3], hh, mm, tzinfo=IST)
-            if start in existing:
-                continue
-            end = start + timedelta(minutes=SLOT_MINUTES)
-            db.add(m.Slot(tenant_id=tenant_id, project_id=project_id, starts_at=start,
-                          ends_at=end, status="free", as_of=now))  # fmt: skip
-            added += 1
-    return added
+    """Open the visit times a project is missing, following the company's own schedule
+    (frontdesk.schedule). Times that already exist, free or taken, are left alone."""
+    return open_new_slots(db, tenant_id, project_id, now)
 
 
 @dataclass

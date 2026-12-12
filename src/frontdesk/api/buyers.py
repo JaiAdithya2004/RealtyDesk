@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from frontdesk.api.auth import ApiError, sha256
 from frontdesk.db.models import Buyer, BuyerSession
+from frontdesk.privacy import consent
 from frontdesk.tools.leads import normalise_indian_phone
 
 SESSION_DAYS = 30
@@ -38,6 +39,9 @@ class LoginIn(BaseModel):
 class SignupIn(LoginIn):
     name: str = Field(min_length=1, max_length=80)
     phone: str = Field(min_length=10, max_length=20)
+    # Must be ticked by the buyer (see frontdesk.privacy). Follow-ups are a separate, optional yes.
+    accepted_privacy: bool = False
+    followups: bool = False
 
 
 @dataclass(frozen=True)
@@ -77,7 +81,7 @@ def find_account(s: Session, token: str | None, now) -> Account | None:
     return Account(b.id, b.name, b.email, b.phone) if b else None
 
 
-def register_buyer_routes(app: FastAPI, engine, db, throttle, client_ip) -> None:
+def register_buyer_routes(app: FastAPI, engine, db, throttle, client_ip, cfg) -> None:
     def start_session(s: Session, b: Buyer) -> dict:
         token = "by_" + secrets.token_urlsafe(32)
         expires = engine.deps.clock() + timedelta(days=SESSION_DAYS)
@@ -98,6 +102,10 @@ def register_buyer_routes(app: FastAPI, engine, db, throttle, client_ip) -> None
             raise ApiError(422, "bad_name", "Enter your name.")
         if phone is None:
             raise ApiError(422, "bad_phone", "Enter a 10-digit Indian mobile number.")
+        if cfg.consent_required and not body.accepted_privacy:
+            raise ApiError(
+                422, "privacy_consent_required", "Please agree to how we use your details."
+            )
         b = Buyer(
             email=body.email.lower(),
             name=name,
@@ -112,6 +120,8 @@ def register_buyer_routes(app: FastAPI, engine, db, throttle, client_ip) -> None
             raise ApiError(
                 409, "email_taken", "That email already has an account. Sign in instead."
             ) from None
+        if body.accepted_privacy:
+            consent.record(s, None, None, b.id, body.followups, engine.deps.clock())
         return start_session(s, b)
 
     @app.post("/v1/buyers/login")

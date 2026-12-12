@@ -10,6 +10,9 @@ from frontdesk.config import get_settings
 from frontdesk.db.session import make_engine
 from frontdesk.seed.data import build_dataset
 
+# Chat tests do not click through the privacy notice; the privacy tests turn it back on.
+os.environ["CONSENT_REQUIRED"] = "false"  # forced: a real .env may say true
+
 # Fixed clock so seeded data is identical on every run.
 NOW = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)
 

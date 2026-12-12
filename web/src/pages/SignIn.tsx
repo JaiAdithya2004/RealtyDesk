@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { visitorApi } from "../api";
 import { saveBuyer } from "../buyer";
 import { Header } from "../components/Site";
@@ -14,6 +14,8 @@ export default function SignIn() {
   const next = asked.startsWith("/") && !asked.startsWith("//") && !asked.startsWith("/\\") ? asked : "/explore";
   const [creating, setCreating] = useState(true);
   const [v, setV] = useState({ name: "", phone: "", email: "", password: "" });
+  const [agreed, setAgreed] = useState(false);
+  const [followups, setFollowups] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [key]: e.target.value });
@@ -23,7 +25,7 @@ export default function SignIn() {
     setBusy(true);
     setError(null);
     try {
-      const body = creating ? v : { email: v.email, password: v.password };
+      const body = creating ? { ...v, accepted_privacy: agreed, followups } : { email: v.email, password: v.password };
       const r = await visitorApi().post<Session>(creating ? "/v1/buyers/signup" : "/v1/buyers/login", body);
       saveBuyer({ token: r.token, ...r.buyer });
       navigate(next, { replace: true });
@@ -68,8 +70,26 @@ export default function SignIn() {
                 className={inputClass}
               />
             </Field>
+            {creating && (
+              <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
+                <label className="flex items-start gap-2">
+                  <input required type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-1" />
+                  <span>
+                    I agree to how my details are used, as explained in the{" "}
+                    <Link to="/privacy" target="_blank" className="underline">
+                      privacy notice
+                    </Link>
+                    . I can ask for them to be deleted any time.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-slate-600">
+                  <input type="checkbox" checked={followups} onChange={(e) => setFollowups(e.target.checked)} className="mt-1" />
+                  <span>Optional: companies may message me with follow-ups about homes I looked at.</span>
+                </label>
+              </div>
+            )}
             {error && <Alert>{error}</Alert>}
-            <Button className="w-full" disabled={busy}>
+            <Button className="w-full" disabled={busy || (creating && !agreed)}>
               {busy ? "Please wait…" : creating ? "Create account" : "Sign in"}
             </Button>
           </form>

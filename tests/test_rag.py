@@ -232,5 +232,44 @@ def test_unrelated_dense_query_is_below_threshold_with_hashing(kb):
     assert not res.data.answerable
 
 
+def test_off_topic_question_is_refused_even_when_a_word_matches(kb):
+    # "visit" and "booking" appear in our documents, but the question is about something else
+    for q in ("what is the weather today", "tell me a joke", "who won the cricket match"):
+        res = search_knowledge_base(kb, T, query=q, embedder=EMB)
+        assert res.ok and not res.data.answerable, q
+
+
+def test_home_questions_still_pass_the_scope_check(kb):
+    for q in ("Aarav Skyline overview launch offer", "how do I book a site visit"):
+        assert search_knowledge_base(kb, T, query=q, embedder=EMB).data.answerable, q
+
+
+def test_scope_check_never_breaks_search_when_the_embedder_fails():
+    from frontdesk.rag.scope import off_topic_similarity
+
+    class Down:
+        name = "down-embedder"
+
+        def embed_documents(self, texts):
+            raise RuntimeError("provider down")
+
+    assert off_topic_similarity(Down(), [0.1] * 4) is None
+
+
+def test_scope_check_is_relative_so_an_embedder_with_high_baseline_still_works():
+    from frontdesk.rag import scope
+
+    class HighBaseline:
+        """Everything looks 0.6 similar to everything (like a model with a high floor)."""
+
+        name = "high-baseline"
+
+        def embed_documents(self, texts):
+            return [[0.6, 0.8] for _ in texts]
+
+    sim = scope.off_topic_similarity(HighBaseline(), [0.6, 0.8])
+    assert sim is not None and sim > 0.99  # a fixed 0.35 floor would have let it through
+
+
 def test_timestamp_helpers_are_utc():
     assert NOW.tzinfo is UTC and isinstance(datetime.now(UTC), datetime) and Hit

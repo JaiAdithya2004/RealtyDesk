@@ -1,0 +1,29 @@
+{
+  "version": "2026-12-12",
+  "en": {
+    "title": "How {company} uses your details",
+    "points": [
+      "We keep what you tell us in this chat: your name, phone number and email, what you are looking for (budget, size, area), your messages, and any site visit you ask for.",
+      "{company}'s sales team can read it, so they can help you and arrange visits. We use it to send you visit confirmations and reminders.",
+      "Your messages are processed by an AI service to write replies, and email is sent through an email provider. They act for us and do not use your details for their own purposes.",
+      "We keep your details until you ask us to delete them."
+    ],
+    "followups": "You may also message me with follow-ups about homes I looked at",
+    "followups_hint": "Optional. You can say no and still use the chat.",
+    "rights": "You can ask us to delete your data at any time. We erase it within 30 days of your request, and sooner if we can. You can cancel the request before then.",
+    "agree": "I agree and want to continue"
+  },
+  "hinglish": {
+    "title": "{company} aapki details ka kya karta hai",
+    "points": [
+      "Is chat mein aap jo batate hain wo hum rakhte hain: naam, phone number, email, aap kya dhoondh rahe hain (budget, size, area), aapke messages, aur site visit ki request.",
+      "{company} ki sales team ise padh sakti hai taaki wo aapki madad kar sake aur visit arrange kar sake. Hum ise visit confirmation aur reminder bhejne ke liye use karte hain.",
+      "Aapke messages reply likhne ke liye ek AI service process karti hai, aur email ek email provider se jaati hai. Ye hamare liye kaam karte hain aur aapki details apne kaam ke liye use nahi karte.",
+      "Hum aapki details tab tak rakhte hain jab tak aap delete karne ko na kahein."
+    ],
+    "followups": "Mujhe un homes ke baare mein follow-up message bhej sakte hain jo maine dekhe",
+    "followups_hint": "Optional. Aap mana kar sakte hain, chat phir bhi use kar sakte hain.",
+    "rights": "Aap kabhi bhi apna data delete karne ko keh sakte hain. Hum request ke 30 din ke andar ise mita dete hain, aur ho sake to jaldi. Us se pehle aap request cancel kar sakte hain.",
+    "agree": "Main sehmat hoon, aage badhein"
+  }
+}

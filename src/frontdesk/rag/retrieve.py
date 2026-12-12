@@ -63,6 +63,7 @@ class Outcome:
     top_dense_sim: float | None
     mode: str
     top_rerank: float | None = None
+    query_vec: list[float] | None = None  # kept so callers can run a scope check
 
 
 class Reranker(Protocol):
@@ -123,6 +124,7 @@ def search(
     """Top-k passages. Without an embedder, hybrid degrades to keyword-only."""
     legs: dict[str, list] = {}
     top_sim = None
+    vec = None
     if mode in ("fts", "hybrid"):
         legs["fts"] = _fts(db, tenant_id, project_name, query_tokens(query), pool)
     if mode in ("dense", "hybrid") and embedder is not None:
@@ -151,4 +153,5 @@ def search(
         top_sim,
         mode if legs.get("dense") or mode == "fts" else "fts",
         top_rerank,
+        vec,
     )

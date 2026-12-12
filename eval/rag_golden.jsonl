@@ -40,3 +40,13 @@
 {"id":"n02","lang":"hinglish","q":"mujhe pizza order karna hai","rel":[]}
 {"id":"n03","lang":"en","q":"Who won the cricket match yesterday?","rel":[]}
 {"id":"n04","lang":"hinglish","q":"share market ka aaj ka bhav kya hai","rel":[]}
+{"id": "n05", "lang": "en", "q": "Which mutual fund should I invest in?", "rel": []}
+{"id": "n06", "lang": "hinglish", "q": "kal ka weather kaisa rahega Mumbai mein", "rel": []}
+{"id": "n07", "lang": "en", "q": "Can you write me a poem about the monsoon?", "rel": []}
+{"id": "n08", "lang": "hinglish", "q": "ek joke sunao", "rel": []}
+{"id": "n09", "lang": "en", "q": "What is the price of bitcoin right now?", "rel": []}
+{"id": "n10", "lang": "en", "q": "Book me a flight to Delhi", "rel": []}
+{"id": "n11", "lang": "hinglish", "q": "biryani ki recipe batao", "rel": []}
+{"id": "n12", "lang": "en", "q": "Who is going to win the next election?", "rel": []}
+{"id": "n13", "lang": "en", "q": "Help me write Python code to sort a list", "rel": []}
+{"id": "n14", "lang": "hinglish", "q": "mujhe ek acchi movie suggest karo", "rel": []}

@@ -29,10 +29,32 @@ async function request<T>(path: string, headers: Record<string, string>, body?: 
   return data as T;
 }
 
+/** Fetch a file with the login header and hand it to the browser as a download. */
+async function download(path: string, headers: Record<string, string>): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(API_URL + path, { headers });
+  } catch {
+    throw new ApiError(0, "network", "Cannot reach the server. It may be waking up; try again in a few seconds.");
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.error?.code ?? "http_error", data?.error?.message ?? `Download failed (${res.status}).`);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "download.csv";
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function client(headers: Record<string, string>) {
   return {
     get: <T>(path: string) => request<T>(path, headers),
     post: <T>(path: string, body: unknown) => request<T>(path, headers, body),
+    download: (path: string) => download(path, headers),
   };
 }
 

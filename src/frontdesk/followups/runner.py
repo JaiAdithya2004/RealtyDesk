@@ -28,6 +28,7 @@ from frontdesk.engine.llm import LLMError
 from frontdesk.engine.store import add_message
 from frontdesk.followups.agent import Outcome, decide
 from frontdesk.notify import Notifier
+from frontdesk.privacy.consent import followups_ok
 from frontdesk.timeutil import IST
 from frontdesk.tools.leads import NO_FOLLOWUPS
 
@@ -50,6 +51,8 @@ def in_window(now: datetime, cfg: Settings) -> bool:
 def _trigger(db: Session, lead: Lead, rows: list[FollowUp], now: datetime, cfg: Settings):
     """("quiet" | "after_visit", whole days) or None when this lead should be left alone."""
     if (lead.facts or {}).get(NO_FOLLOWUPS):
+        return None
+    if not followups_ok(db, lead, cfg):  # no agreement to follow-ups, or asked to be deleted
         return None
     if db.scalar(
         select(func.count()).where(
@@ -250,6 +253,12 @@ def approve(
         if (lead.facts or {}).get(NO_FOLLOWUPS):
             f.status, f.reason = "dismissed", "buyer asked us to stop"
             problem = FollowupError(409, "stopped", "The buyer asked us not to contact them.")
+        elif not followups_ok(s, lead, cfg):
+            f.status, f.reason = (
+                "dismissed",
+                "no agreement to follow-ups, or a deletion was requested",
+            )
+            problem = FollowupError(409, "no_consent", "This buyer has not agreed to follow-ups.")
         elif s.scalar(
             select(func.count()).where(
                 Message.tenant_id == tenant_id,

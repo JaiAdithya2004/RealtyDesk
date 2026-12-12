@@ -19,6 +19,7 @@ from frontdesk.tools._common import ToolResult, failure
 from frontdesk.tools.knowledge import search_knowledge_base
 from frontdesk.tools.leads import raise_handoff, save_lead, stop_followups
 from frontdesk.tools.my_visits import cancel_visit, list_my_visits, reschedule_visit
+from frontdesk.tools.privacy import request_data_deletion
 from frontdesk.tools.projects import get_project_details
 from frontdesk.tools.recommend import recommend_units
 from frontdesk.tools.units import get_unit_fact, search_units
@@ -104,6 +105,10 @@ class SearchKnowledgeArgs(_Args):
 
 
 class StopFollowupsArgs(_Args):
+    pass
+
+
+class RequestDeletionArgs(_Args):
     pass
 
 
@@ -235,6 +240,14 @@ LLM_TOOL_SPECS: dict[str, ToolSpec] = {
             StopFollowupsArgs,
             stop_followups,
             ctx_params=("thread_id", "lead_id"),
+        ),
+        ToolSpec(
+            "request_data_deletion",
+            "The buyer clearly asks for their data to be deleted or to be forgotten. "
+            "Starts the deletion; it is finished within the days given and can be cancelled.",
+            RequestDeletionArgs,
+            request_data_deletion,
+            ctx_params=("thread_id",),
         ),
         ToolSpec(
             "raise_handoff",

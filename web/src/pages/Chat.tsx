@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, buyerApi, companyApi } from "../api";
 import { clearBuyer, useBuyer, type Buyer } from "../buyer";
+import { ConsentCard, DeletionBanner } from "../components/Privacy";
 import { Logo } from "../components/Site";
 import { Alert } from "../ui";
 
 type Msg = { id: number; role: "buyer" | "agent" | "staff"; content: string };
 type Status = "ok" | "awaiting_approval" | "handoff";
 type Site = { name: string };
+type Privacy = { agreed: boolean; deletion: { due_at: string } | null };
 
 const STARTERS = ["Show me 2 BHK under 1 crore", "3 BHK available hai kya?", "I want to book a site visit", "Please call me back"];
 
@@ -48,7 +50,43 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
   const [status, setStatus] = useState<Status>("ok");
   const [draft, setDraft] = useState(about ? `Tell me about ${about}` : "");
   const [error, setError] = useState<string | null>(null);
+  const [privacy, setPrivacy] = useState<Privacy | null>(null);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+
+  const loadPrivacy = useCallback(async () => {
+    try {
+      setPrivacy(await api.get<Privacy>(`/v1/privacy/status?conv_id=${convId}`));
+    } catch {
+      setPrivacy({ agreed: true, deletion: null }); // the server still enforces it on every message
+    }
+  }, [api, convId]);
+  useEffect(() => void loadPrivacy(), [loadPrivacy]);
+
+  async function requestDeletion() {
+    if (!confirm("Delete your data? We will erase this chat and your details within 30 days. You can cancel before then.")) return;
+    setPrivacyBusy(true);
+    try {
+      const r = await api.post<{ due_at: string }>("/v1/privacy/delete", { conv_id: convId });
+      setPrivacy((p) => ({ agreed: p?.agreed ?? true, deletion: { due_at: r.due_at } }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPrivacyBusy(false);
+    }
+  }
+
+  async function cancelDeletion() {
+    setPrivacyBusy(true);
+    try {
+      await api.post("/v1/privacy/delete/cancel", { conv_id: convId });
+      await loadPrivacy();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPrivacyBusy(false);
+    }
+  }
 
   const refresh = useCallback(async () => {
     const r = await api.get<{ messages: Msg[] }>(`/v1/chat/${convId}/messages?limit=100`);
@@ -87,6 +125,7 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
     } catch (e) {
       setError((e as Error).message);
       setDraft(message);
+      if (e instanceof ApiError && (e.code === "consent_required" || e.code === "deletion_pending")) void loadPrivacy();
     } finally {
       setPending(null);
     }
@@ -125,7 +164,10 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
       </header>
 
       <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
-        {messages.length === 0 && !pending && (
+        {privacy && !privacy.agreed && (
+          <ConsentCard api={api} convId={convId} company={site?.name ?? "this company"} onAgreed={() => void loadPrivacy()} />
+        )}
+        {(!privacy || privacy.agreed) && messages.length === 0 && !pending && (
           <div className="pt-6 text-center">
             <p className="text-slate-600">Hi! Ask me about homes, prices or site visits.</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -156,6 +198,7 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
       </div>
 
       <div className="space-y-2 border-t border-slate-200 px-5 py-3">
+        {privacy?.deletion && <DeletionBanner due={privacy.deletion.due_at} onCancel={cancelDeletion} busy={privacyBusy} />}
         {status === "awaiting_approval" && <Alert tone="amber">Your visit request is with our team for confirmation.</Alert>}
         {error && <Alert>{error}</Alert>}
         <form
@@ -171,10 +214,11 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
             maxLength={2000}
             placeholder="Type your message…"
             aria-label="Message"
+            disabled={!!privacy && (!privacy.agreed || !!privacy.deletion)}
             className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-indigo-500"
           />
           <button
-            disabled={!draft.trim() || !!pending}
+            disabled={!draft.trim() || !!pending || (!!privacy && (!privacy.agreed || !!privacy.deletion))}
             className="rounded-xl bg-ink px-5 text-sm font-semibold text-white disabled:opacity-40"
           >
             Send
@@ -182,7 +226,18 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
         </form>
         <p className="text-[11px] text-slate-400">
           You're chatting with an AI. Details you share are saved so our team can contact you. Never share bank, card or
-          ID numbers.
+          ID numbers.{" "}
+          <Link to="/privacy" className="underline">
+            Privacy
+          </Link>
+          {!privacy?.deletion && (
+            <>
+              {" · "}
+              <button onClick={requestDeletion} disabled={privacyBusy} className="underline">
+                Delete my data
+              </button>
+            </>
+          )}
         </p>
       </div>
       </div>

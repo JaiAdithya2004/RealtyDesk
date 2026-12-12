@@ -12,11 +12,13 @@ export type StaffContext = { api: StaffApi; me: Me };
 const NAV = [
   ["/staff", "Home"],
   ["/staff/visits", "Visits"],
+  ["/staff/calendar", "Calendar"],
   ["/staff/leads", "Leads"],
   ["/staff/followups", "Follow-ups"],
   ["/staff/handoffs", "Handoffs"],
   ["/staff/listings", "Listings"],
   ["/staff/data", "Uploads"],
+  ["/staff/privacy", "Privacy"],
   ["/staff/company", "Company"],
 ] as const;
 

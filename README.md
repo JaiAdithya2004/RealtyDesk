@@ -67,7 +67,9 @@ docker compose --profile dev run --rm -p 8000:8000 app uvicorn --factory frontde
 | Caller | Auth | Routes |
 |---|---|---|
 | Buyer (web chat) | `X-Site-Key` (public by design) + per-tenant `Origin` allow-list + unguessable `conv_id` (16-64 chars) | `POST /v1/chat`, `GET /v1/chat/{conv_id}/messages?after=` (outbox cursor) |
-| Staff | `Authorization: Bearer <token>` (only the sha256 is stored) | `/v1/staff/me`, `leads`, `leads/{id}`, `leads/{id}/messages`, `POST leads/{id}/brief`, `handoffs`, `POST handoffs/{id}/resolve`, `approvals`, `POST approvals/{visit_id}`, `guard-events` |
+| Staff | `Authorization: Bearer <token>` (only the sha256 is stored) | `/v1/staff/me`, `leads`, `leads/{id}`, `leads/{id}/messages`, `POST leads/{id}/brief`, `handoffs`, `POST handoffs/{id}/resolve`, `approvals`, `POST approvals/{visit_id}`, `guard-events`, `export/leads`, `calendar` (+ `feed-link`, `busy-url`, `busy-refresh`), `privacy` (+ `start`, `{id}/erase`) |
+| Buyer privacy | same as chat (site key, or company + buyer token) | `GET /v1/privacy/notice`, `status`, `POST consent`, `delete`, `delete/cancel`; account: `GET/POST /v1/privacy/account...` (`X-Buyer-Token`) |
+| Calendar feed | secret address (the token in the URL) | `GET /v1/calendar/{company}/{token}.ics` |
 | Ops | none | `/healthz`, `/readyz` |
 
 - Approver identity comes from the token, never the request body. Other tenants' records answer 404, not 403.
@@ -120,6 +122,28 @@ Each company picks a switch on the Company page: **Ask me first** (default: draf
 
 Every lead gets a 0-100 score, shown to staff with a hot / warm / cold label and the reasons behind it (Leads page, sortable). It is plain points, not a model: a phone number, a stated budget, asking about a specific home, planning to buy soon, a booked visit and so on each add points, and cancelling a visit takes some away. The points, their wording and the hot (70) and warm (40) cut-offs are in `src/frontdesk/prompts/lead_score.json`, editable without code. The score is refreshed after every chat turn and when staff cancel or decide a visit. It is a rule of thumb, not a prediction: once real visits and sales are recorded it can be checked against them.
 
+## Privacy and deleting data
+
+- **Agreeing first.** A buyer reads the notice (English or Hinglish, wording in `src/frontdesk/prompts/privacy_notice.json`) and agrees before the first message. A visitor agrees once per chat; a signed-in buyer agrees once at sign-up, which covers every company. The server refuses to chat without it (`consent_required`). Changing `version` in that file asks everyone to agree again. Have a lawyer review the wording before launch (India's DPDP Act 2023 applies).
+- **Follow-ups are a separate, optional yes**, off unless the buyer ticks it. The follow-up agent never contacts someone who did not agree, who asked us to stop, or who asked to be deleted, and a draft is checked again when staff approve it. Leads from before this existed count as "did not agree".
+- **Deleting data, finished within 30 days.** A buyer can ask from the chat ("Delete my data" under the message box, or by saying so; the assistant uses the `request_data_deletion` tool), from their account page (`/privacy`, needs the password), or staff can start it for someone who phoned. The request is recorded with a due date, follow-ups stop and the chat pauses at once, and the buyer can cancel until it is done. Staff can **erase now** from the Privacy page; whatever is still waiting on its due date is erased automatically by a timer (`PRIVACY_CHECK_SECONDS`, default every 6 hours; it is always on).
+- **What erasing removes:** the lead, visits (a held or booked time is given back), briefs, handoffs, follow-ups, every message, home-viewing events, guard events, the AI's saved conversation state (the LangGraph checkpoints), the agreement record and, for an account, the account and its sign-ins. What stays is the request itself with its dates and counts, with no name, number, email, chat id or text. The AI conversation state is erased first, so a failure leaves the request pending and it is retried; nothing is half-deleted and forgotten.
+- **Not covered:** files staff already downloaded (the Privacy page says so), copies in database backups until they expire, and emails already sent.
+- Settings: `CONSENT_REQUIRED` (default true; tests set it false), `DELETION_DAYS` (30), `PRIVACY_CHECK_SECONDS`.
+
+## Visit calendar
+
+Each company chooses its own visit times on the **Calendar** page: which times on each weekday (as many as it likes, with a quick-fill for "10:00 to 18:00 every hour"), how long a visit lasts, how many days ahead to open, whether same-day booking is allowed (with a notice period), and holidays. A company that never opens the page keeps the original three times a day for two weeks.
+
+- Saving opens the new times and **closes** the free ones that no longer apply (status `blocked`, not deleted). A time someone holds or has booked is never changed.
+- **See visits in your own calendar:** a secret feed address (`/v1/calendar/<company>/<token>.ics`) that Google Calendar, Outlook or Apple Calendar can subscribe to. It carries time, project and the buyer's first name only, never a phone or email. Replace the address if it leaks.
+- **Keep visits out of your busy times:** paste the private address of your own calendar (Google: "Secret address in iCal format"). It is read every `CALENDAR_CHECK_SECONDS` (15 minutes) and only the busy *times* are kept; overlapping free visit times are closed, and a calendar that cannot be read keeps the last known times and shows the problem on the page. All-day events close the whole day. Repeating events are supported for the common rules (daily, weekly on chosen days, monthly, yearly); a rule we cannot read is counted and shown rather than guessed. The address is fetched only if it is public https, every redirect is re-checked, and the file is size-limited.
+- This is a one-way read plus a feed, not a Google sign-in, so it needs no OAuth setup. Two visits at the same time for the same project are still not possible (one booking per time).
+
+## Lead export
+
+Staff download leads from the Leads page: **CSV** (every field, with score and reasons) or **For CRM** (the column names HubSpot and Zoho recognise on import: First Name, Last Name, Email, Phone Number, Lead Status, Lead Source, ...). Optional filters `status` and `band` (`/v1/staff/export/leads?format=csv|crm&status=&band=`). Only the signed-in company's leads, people who asked for deletion are left out, each export is logged, and any cell a spreadsheet could run as a formula is neutralised.
+
 ## Model cost and spending caps
 
 Both model settings default to Claude Haiku. Every call's token use is priced and stored; once
@@ -161,18 +185,19 @@ docker compose --profile dev run --rm app python -m frontdesk.rag.evaluate    # 
 docker compose --profile dev run --rm app python -m frontdesk.rag.evaluate --rerank
 ```
 
-**Results** (42 labelled queries, 44% Hinglish/Devanagari, k=4, [eval/rag_report.md](eval/rag_report.md)):
+**Results** (52 labelled queries: 38 about our homes, 14 out of scope; 44% Hinglish/Devanagari; k=4; local embedder; [eval/rag_report.md](eval/rag_report.md)):
 
 | Method | Recall@4 | MRR | nDCG@4 |
 |---|---|---|---|
 | keyword (Postgres FTS) | 0.83 | 0.75 | 0.74 |
-| dense | 0.84 | 0.86 | 0.82 |
-| **hybrid (default)** | **0.93** | 0.87 | 0.84 |
+| dense | 0.84 | 0.85 | 0.81 |
+| **hybrid (default)** | **0.91** | 0.87 | 0.84 |
 | hybrid + rerank | 0.95 | 0.99 | 0.94 |
 
 - Keyword search is strongest on exact names and Hinglish, but misses Devanagari entirely; dense is strongest on English paraphrase; hybrid recovers both.
-- Reranking is a big quality win (MRR 0.87 to 0.99, and it refuses all 4 out-of-scope questions) but costs about **6.8 s per query on CPU** versus **46 ms**, so it is off by default. It would suit a GPU or a hosted reranker.
-- Without the reranker the tool refuses 2 of 4 out-of-scope questions (the Hinglish ones score high on similarity) and wrongly refuses 0 of 38 real ones. The refusal thresholds were tuned on this same small set.
+- Reranking is a big quality win (MRR 0.87 to 0.99) but costs about **6.8 s per query on CPU** versus **46 ms**, so it is off by default. It would suit a GPU or a hosted reranker.
+- **Out-of-scope questions** (weather, pizza, cricket, mutual funds, jokes, code...): the tool answers "not found" for **14 of 14**, and wrongly refuses **2 of 38** real questions (both short Hinglish ones, which then go to the team, the safe direction). This used to be 2 of 4 on the local model and **0 of 4 on Gemini**, because a fixed similarity floor only suits one embedding model: Gemini scores unrelated text much higher than the local model does, so everything passed. The tool now also compares the question with a list of plainly off-topic phrases (`rag/scope.py`) using the *same* embedder as the documents, and refuses if the question is closer to one of those than to any passage. A model's baseline offset cancels out, so it needs no per-model tuning. The agent's prompts also tell it to decline off-topic questions in one friendly line without calling a tool.
+- **Not yet measured on Gemini** (no key was available when this was built). After adding `GEMINI_API_KEY`, run `python -m frontdesk.rag.evaluate --embedder gemini` and read the last two lines of `eval/rag_report_gemini.md`; if in-scope questions are wrongly refused, change `OFF_TOPIC_MARGIN` in `tools/knowledge.py` (a negative number is more lenient).
 - **Caveat:** the corpus and the queries were written by the same author, so these numbers are optimistic. They are good for comparing methods and for catching regressions, not a promise about real buyer traffic.
 
 ## Tests

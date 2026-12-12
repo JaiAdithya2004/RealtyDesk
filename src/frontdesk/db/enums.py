@@ -11,6 +11,7 @@ class SlotStatus(StrEnum):
     FREE = "free"
     HELD = "held"
     BOOKED = "booked"
+    BLOCKED = "blocked"  # the company closed it: holiday, busy elsewhere, or not a visit time
 
 
 class VisitStatus(StrEnum):

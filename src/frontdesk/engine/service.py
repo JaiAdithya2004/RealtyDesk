@@ -41,6 +41,7 @@ class Engine:
 
     def __init__(self, deps: Deps, checkpointer):
         self.deps = deps
+        self.checkpointer = checkpointer  # kept so a deleted chat's saved state can be erased
         self.graph = build_graph(deps, checkpointer)
         # Two requests on the same conversation (double-click, retry) must not run
         # the graph concurrently. A fixed pool of striped locks keeps memory bounded.
