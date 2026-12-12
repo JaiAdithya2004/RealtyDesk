@@ -39,6 +39,12 @@ class LeadStatus(StrEnum):
     CLOSED = "closed"
 
 
+class LeadOutcome(StrEnum):
+    DECIDING = "deciding"
+    BOUGHT = "bought"
+    LOST = "lost"
+
+
 class HandoffStatus(StrEnum):
     OPEN = "open"
     RESOLVED = "resolved"

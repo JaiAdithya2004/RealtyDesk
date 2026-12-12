@@ -52,6 +52,8 @@ def _trigger(db: Session, lead: Lead, rows: list[FollowUp], now: datetime, cfg: 
     """("quiet" | "after_visit", whole days) or None when this lead should be left alone."""
     if (lead.facts or {}).get(NO_FOLLOWUPS):
         return None
+    if lead.outcome in ("bought", "lost"):  # the story is over
+        return None
     if not followups_ok(db, lead, cfg):  # no agreement to follow-ups, or asked to be deleted
         return None
     if db.scalar(
@@ -253,6 +255,9 @@ def approve(
         if (lead.facts or {}).get(NO_FOLLOWUPS):
             f.status, f.reason = "dismissed", "buyer asked us to stop"
             problem = FollowupError(409, "stopped", "The buyer asked us not to contact them.")
+        elif lead.outcome in ("bought", "lost"):
+            f.status, f.reason = "dismissed", f"the lead is {lead.outcome}"
+            problem = FollowupError(409, "closed", "This lead has already been closed.")
         elif not followups_ok(s, lead, cfg):
             f.status, f.reason = (
                 "dismissed",

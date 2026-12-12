@@ -47,6 +47,7 @@ from frontdesk.api.data_routes import register_data_routes
 from frontdesk.api.directory import list_companies
 from frontdesk.api.export_routes import register_export_routes
 from frontdesk.api.followup_routes import register_followup_routes
+from frontdesk.api.outcome_routes import register_outcome_routes
 from frontdesk.api.privacy_routes import enforce as privacy_enforce
 from frontdesk.api.privacy_routes import register_privacy_routes
 from frontdesk.api.ratelimit import RateLimiter, SlidingWindowLimiter
@@ -67,6 +68,7 @@ from frontdesk.engine.service import Engine
 from frontdesk.followups.runner import run_cycle
 from frontdesk.notify import Notifier, get_notifier, messages_for, waiting_on_staff
 from frontdesk.observability import NoopTracer
+from frontdesk.outcomes.watcher import run_cycle as outcome_cycle
 from frontdesk.privacy.erase import run_due as erase_due
 from frontdesk.reminders import send_due_reminders
 from frontdesk.schedule.busy import run_cycle as calendar_cycle
@@ -133,6 +135,18 @@ def create_app(
             except Exception:
                 log.warning("follow-up check failed", exc_info=True)
 
+    async def outcome_loop():
+        while True:
+            await asyncio.sleep(cfg.outcome_check_seconds)
+            try:
+                stats = await asyncio.to_thread(
+                    outcome_cycle, engine.deps, cfg, engine.deps.clock()
+                )
+                if stats:
+                    log.info("outcome check: %s", dict(stats))
+            except Exception:
+                log.warning("outcome check failed", exc_info=True)
+
     async def privacy_loop():
         while True:
             try:
@@ -158,6 +172,8 @@ def create_app(
         loops = []
         if cfg.calendar_enabled:
             loops.append(asyncio.create_task(calendar_loop()))
+        if cfg.outcomes_enabled:
+            loops.append(asyncio.create_task(outcome_loop()))
         loops.append(asyncio.create_task(privacy_loop()))  # a promise to buyers: never optional
         if notifier.enabled and cfg.reminders_enabled:
             loops.append(asyncio.create_task(remind_loop()))
@@ -450,6 +466,10 @@ def create_app(
             "score": ld.score,
             "band": band(ld.score),
             "score_reasons": ld.score_reasons or [],
+            "outcome": ld.outcome,
+            "outcome_note": ld.outcome_note,
+            "outcome_at": _iso(ld.outcome_at),
+            "outcome_suggestion": ld.outcome_suggestion,
             "thread_id": ld.thread_id,
             "updated_at": _iso(ld.updated_at),
         }
@@ -709,4 +729,5 @@ def create_app(
     register_calendar_routes(app, engine, staff, db, cfg)
     register_buyer_routes(app, engine, db, throttle, client_ip, cfg)
     register_privacy_routes(app, engine, staff, db, buyer, throttle, client_ip, cfg)
+    register_outcome_routes(app, engine, staff, db, cfg)
     return app

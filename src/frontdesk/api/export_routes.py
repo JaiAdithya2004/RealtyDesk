@@ -30,6 +30,7 @@ log = logging.getLogger("frontdesk.export")
 
 MAX_ROWS = 10_000
 _PLAIN_NUMBER = re.compile(r"^[+-]?[\d\s().-]+$")
+CRM_OUTCOME = {"bought": "Won", "lost": "Lost", "deciding": "Still deciding"}
 CRM_STATUS = {
     "new": "New",
     "qualified": "Qualified",
@@ -105,7 +106,7 @@ def lead_csv(leads: list[Lead], visit_counts: dict[int, int], crm: bool) -> str:
                     safe_cell(last or "-"),
                     safe_cell(ld.email),
                     safe_cell(ld.phone),
-                    CRM_STATUS.get(ld.status, ld.status),
+                    CRM_OUTCOME.get(ld.outcome or "", CRM_STATUS.get(ld.status, ld.status)),
                     "RealtyDesk chat",
                     ld.score if ld.score is not None else "",
                     ld.lang,
@@ -131,6 +132,8 @@ def lead_csv(leads: list[Lead], visit_counts: dict[int, int], crm: bool) -> str:
                 "band",
                 "score_reasons",
                 "site_visits",
+                "outcome",
+                "outcome_note",
                 "created_at_utc",
                 "updated_at_utc",
             ]
@@ -156,6 +159,8 @@ def lead_csv(leads: list[Lead], visit_counts: dict[int, int], crm: bool) -> str:
                     band(ld.score) or "",
                     safe_cell(reasons),
                     visit_counts.get(ld.id, 0),
+                    ld.outcome or "",
+                    safe_cell(ld.outcome_note),
                     _iso(ld.created_at),
                     _iso(ld.updated_at),
                 ]

@@ -262,6 +262,14 @@ class Lead(Base):
     score: Mapped[int | None] = mapped_column(Integer)
     # [{"label": ..., "points": ...}] behind `score`, so staff can see why.
     score_reasons: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # What happened in the end, set by staff. NULL = not known yet (never treated as "lost").
+    outcome: Mapped[str | None] = mapped_column(Text)
+    outcome_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome_by: Mapped[str | None] = mapped_column(Text)
+    outcome_note: Mapped[str | None] = mapped_column(Text)
+    # The assistant's guess from the chat, with the buyer's own words, waiting for staff.
+    outcome_suggestion: Mapped[dict | None] = mapped_column(JSONB)
+    outcome_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
 
@@ -269,6 +277,9 @@ class Lead(Base):
         UniqueConstraint("tenant_id", "id"),
         UniqueConstraint("tenant_id", "thread_id"),
         CheckConstraint(_in("status", LeadStatus), name="status_valid"),
+        CheckConstraint(
+            "outcome IS NULL OR outcome IN ('deciding', 'bought', 'lost')", name="outcome_valid"
+        ),
         CheckConstraint(_in("lang", Lang), name="lang_valid"),
         CheckConstraint("score IS NULL OR score BETWEEN 0 AND 100", name="score_range"),
         CheckConstraint(

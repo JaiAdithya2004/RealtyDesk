@@ -98,6 +98,15 @@ class Settings(BaseSettings):
     consent_required: bool = True
     deletion_days: int = 30
     privacy_check_seconds: int = 21600
+    # Sale outcomes: the assistant reads chats for hints of a sale or a loss and suggests an
+    # outcome (staff decide). It only looks at leads with new buyer messages, a few per check.
+    outcomes_enabled: bool = True
+    outcome_check_seconds: int = 3600
+    outcome_max_per_cycle: int = 10
+    outcome_lookback_days: int = 60
+    # What a conversion model would need before it is worth training.
+    outcome_labels_needed: int = 200
+    outcome_min_each: int = 20
     # Company calendars: read their busy times and keep the window of visit times moving.
     calendar_enabled: bool = True
     calendar_check_seconds: int = 900

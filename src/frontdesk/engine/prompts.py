@@ -20,6 +20,10 @@ def decide() -> str:
     return read("decide.md").replace("{tools}", tools)
 
 
+def outcome() -> str:
+    return read("outcome.md")
+
+
 def followup(tools: str) -> str:
     return read("followup.md").replace("{tools}", tools)
 

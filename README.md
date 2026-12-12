@@ -144,6 +144,14 @@ Each company chooses its own visit times on the **Calendar** page: which times o
 
 Staff download leads from the Leads page: **CSV** (every field, with score and reasons) or **For CRM** (the column names HubSpot and Zoho recognise on import: First Name, Last Name, Email, Phone Number, Lead Status, Lead Source, ...). Optional filters `status` and `band` (`/v1/staff/export/leads?format=csv|crm&status=&band=`). Only the signed-in company's leads, people who asked for deletion are left out, each export is logged, and any cell a spreadsheet could run as a formula is neutralised.
 
+## Sale outcomes
+
+Staff record what became of each lead on the Leads page: **bought**, **lost** (with an optional reason) or **still deciding**. Until someone records it, the outcome is *not known*, which is never counted as lost. Bought and lost leads get no more follow-ups, and the outcome is in the export (CRM format shows Won / Lost). This is the answer a future conversion model would learn from, so the page shows how many answers there are against what is needed (`OUTCOME_LABELS_NEEDED`, default 200, with at least `OUTCOME_MIN_EACH` = 20 of each kind).
+
+- **The assistant suggests, staff decide.** About once an hour (`OUTCOME_CHECK_SECONDS`) it reads chats where the buyer wrote something new since the last look (at most `OUTCOME_MAX_PER_CYCLE` = 10 leads, within `OUTCOME_LOOKBACK_DAYS` = 60) and may leave a suggestion: bought, lost or still deciding, with the buyer's exact words. Code checks that the quote really appears in a message the buyer wrote, and an invented quote is thrown away. A suggestion is shown on the lead with Yes / No; it only counts once staff accept it. The assistant never writes the outcome itself, because a model trained on the assistant's own guesses would only learn to copy the assistant.
+- Cost: one short model call per lead looked at, only when there is something new. Switch off with `OUTCOMES_ENABLED=false`.
+- A purchase usually happens offline (payment, registration), so the chat often cannot show it; staff entry stays the main source.
+
 ## Model cost and spending caps
 
 Both model settings default to Claude Haiku. Every call's token use is priced and stored; once
