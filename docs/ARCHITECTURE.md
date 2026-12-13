@@ -72,4 +72,19 @@ Any model failure (outage, refusal, bad structure, missing credential) fails **c
 | No payments or card data | pre-guard refusal + redaction before storage, checkpoint, model or trace |
 | Human approves visits | graph `interrupt()`; approver comes from the bearer token |
 | Survives restarts | Postgres checkpointer (verified: pause, restart, resume) |
-| Regression safety | 63-case golden set + 330 tests |
+| Regression safety | 63-case golden set (`eval/golden.jsonl`) and the 749-test suite, run in CI |
+
+## Design decisions
+
+| Decision | Chosen | Rejected | Reason |
+|---|---|---|---|
+| Orchestration | LangGraph with a Postgres checkpointer | Hand-written state machine | `interrupt()` pauses a visit for staff approval and resumes after a restart |
+| Who decides vs who acts | Model plans and writes; code validates, injects `tenant_id`, executes and sends | Model with direct tool and email access | Irreversible actions stay deterministic and testable |
+| Guards | Rule-based checks as the floor, an LLM reviewer as a second layer that fails closed | LLM-only moderation | Rules are testable and free; the reviewer catches what rules cannot |
+| Figures in replies | Post-check that each rupee amount matches a tool result or the buyer's own words | Prompting the model to be careful | An invented price is blocked structurally |
+| Database | Supabase Postgres, schemas `app` and `checkpoints`, RLS with `anon`/`authenticated` revoked | Public schema reachable over REST | Lead data must never be reachable through the Supabase REST API |
+| Tenancy | `(tenant_id, id)` composite foreign keys | Application-level filtering only | The database rejects cross-company links |
+| Search | Postgres FTS + pgvector fused with RRF, optional cross-encoder rerank | Vector-only | Hybrid recall 0.91 vs 0.84 dense (`eval/rag_report_rerank.md`) |
+| Session pooling | Session pooler (port 5432) | Transaction pooler | The LangGraph checkpointer needs session-level features |
+| Live updates | Polling an outbox | WebSocket / SSE | Replies delayed by staff approval still reach the buyer; simple to host |
+| Cost control | Haiku-class model for every step, daily and total spend caps in code | Larger model for buyer text | Roughly 0.1 to 0.25 cent per message; caps route chats to a person |

@@ -12,3 +12,6 @@ __pycache__/
 
 # private real-data files (never commit)
 data/private/
+
+# TypeScript incremental build cache
+*.tsbuildinfo

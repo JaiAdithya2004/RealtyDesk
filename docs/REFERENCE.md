@@ -2,13 +2,13 @@
 
 The full detail behind the [README](../README.md): guards, API, privacy, calendar, exports and more.
 
-A LangGraph agent that answers unit questions from tool data only, books site visits with human approval, and writes verified lead briefs. English and Hinglish. See [PLAN.md](../PLAN.md) for the design and decisions.
+A LangGraph agent that answers unit questions from tool data only, books site visits with human approval, and writes verified lead briefs. English and Hinglish. Design decisions are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Status:** feature complete and tested locally: agent with staff approval, guards, verified lead briefs, FastAPI, React web app, knowledge search, MCP server, recommender, inventory and document import, email notifications, CI.
 
 **Not yet verified live** (covered by tests with fakes or mocks; needs keys): the Claude adapter, Langfuse, Gemini embeddings, Composio email. Not yet deployed.
 
-Docs: [architecture and diagrams](ARCHITECTURE.md) · [deploy guide](DEPLOY.md) · [demo script](DEMO.md) · [plan and decisions](../PLAN.md)
+Docs: [architecture and design decisions](ARCHITECTURE.md) · [deploy guide](DEPLOY.md)
 
 ## Dev setup
 
