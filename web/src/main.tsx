@@ -9,6 +9,7 @@ import MyChats from "./pages/MyChats";
 import Privacy from "./pages/Privacy";
 import Approvals from "./pages/staff/Approvals";
 import Calendar from "./pages/staff/Calendar";
+import Connections from "./pages/staff/Connections";
 import Company from "./pages/staff/Company";
 import Data from "./pages/staff/Data";
 import Followups from "./pages/staff/Followups";
@@ -42,6 +43,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="listings" element={<Listings />} />
           <Route path="company" element={<Company />} />
           <Route path="calendar" element={<Calendar />} />
+          <Route path="integrations" element={<Connections />} />
           <Route path="leads" element={<Leads />} />
           <Route path="followups" element={<Followups />} />
           <Route path="handoffs" element={<Handoffs />} />

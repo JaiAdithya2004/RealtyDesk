@@ -86,6 +86,10 @@ class Settings(BaseSettings):
     composio_api_key: str = ""
     composio_user_id: str = ""
     composio_connected_account_id: str = ""
+    # Lets each company connect its own Gmail / Google Calendar (the ids of two "auth configs"
+    # made in the Composio dashboard). Empty -> that connect button is hidden.
+    composio_gmail_auth_config_id: str = ""
+    composio_calendar_auth_config_id: str = ""
     dashboard_url: str = "http://localhost:3000"  # linked from notification emails
     auto_confirm_visits: bool = True  # false: staff must approve each visit
     # Reminder emails to buyers before a booked visit (needs the email keys above).

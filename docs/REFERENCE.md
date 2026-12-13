@@ -159,6 +159,15 @@ Each company chooses its own visit times on the **Calendar** page: which times o
 - **Keep visits out of your busy times:** paste the private address of your own calendar (Google: "Secret address in iCal format"). It is read only when a buyer is looking at or taking a visit time (at most once a minute), not on a timer, and only the busy *times* are kept; overlapping free visit times are closed, and a calendar that cannot be read keeps the last known times and shows the problem on the page. All-day events close the whole day. Repeating events are supported for the common rules (daily, weekly on chosen days, monthly, yearly); a rule we cannot read is counted and shown rather than guessed. The address is fetched only if it is public https, every redirect is re-checked, and the file is size-limited.
 - This is a one-way read plus a feed, not a Google sign-in, so it needs no OAuth setup. Two visits at the same time for the same project are still not possible (one booking per time).
 
+## Company Gmail and Google Calendar (Connections page)
+
+An administrator opens **Connections** in the staff area and clicks **Connect** next to Gmail or Google Calendar. They sign in with Google on Composio's page and come back. Google's tokens stay at Composio; we keep only the ids (table `tenant_connections`).
+
+- **Gmail:** that company's alerts (visit booked, needs approval, handoff), visit reminders and buyer follow-ups are sent from its own mailbox. A company that has not connected uses the shared sender, if one is set. Staff invites and password resets always use the shared sender.
+- **Google Calendar:** each confirmed visit becomes an event (project, time, buyer's first name only) in the company's primary calendar; a cancelled or moved visit's event is removed. This runs after a chat message or an approval, and **Update now** does it on demand. Events send no invitations to anyone.
+- **Switching it on:** in the Composio dashboard create an auth config for Gmail and one for Google Calendar and put their ids in `COMPOSIO_GMAIL_AUTH_CONFIG_ID` and `COMPOSIO_CALENDAR_AUTH_CONFIG_ID`. With those empty the buttons say "Not switched on".
+- Application code does all of this, never the model; failures are logged and never stop a chat.
+
 ## Sign in with Google
 
 Buyers can create an account or sign in with Google. The browser gets a signed token from Google; the server asks Google to validate it and checks that it was issued for this app and that the email is verified (`api/google.py`). Only a public Client ID is needed (`GOOGLE_CLIENT_ID`); with it empty the button is hidden. A new Google user is asked for a mobile number and privacy consent once. A Google sign-in never takes over an existing password account with the same email (it is refused with `email_taken`), because emails on password accounts are not verified.

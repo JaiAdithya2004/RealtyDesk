@@ -9,6 +9,7 @@ Delivery goes through Composio (Gmail). Without keys every notice is a no-op.
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -28,13 +29,13 @@ COMPOSIO_URL = "https://backend.composio.dev/api/v3.1/tools/execute/GMAIL_SEND_E
 class Notifier(Protocol):
     enabled: bool
 
-    def send(self, to: str, subject: str, body: str) -> bool: ...
+    def send(self, to: str, subject: str, body: str, tenant_id: str | None = None) -> bool: ...
 
 
 class NoopNotifier:
     enabled = False
 
-    def send(self, to: str, subject: str, body: str) -> bool:
+    def send(self, to: str, subject: str, body: str, tenant_id: str | None = None) -> bool:
         return False
 
 
@@ -47,20 +48,33 @@ class ComposioNotifier:
         user_id: str,
         connected_account_id: str = "",
         client: httpx.Client | None = None,
+        own_mailbox: Callable[[str], tuple[str, str] | None] | None = None,
     ):
         self._key = api_key
         self._user_id = user_id
         self._account = connected_account_id
         self._client = client or httpx.Client(timeout=15)
+        # (tenant id) -> (composio user id, connected account id) of that company's own Gmail
+        self._own = own_mailbox
 
-    def send(self, to: str, subject: str, body: str) -> bool:
-        """Best effort: a failed email is logged and never breaks the chat."""
+    def send(self, to: str, subject: str, body: str, tenant_id: str | None = None) -> bool:
+        """Best effort: a failed email is logged and never breaks the chat. A company that
+        connected its own Gmail sends from it; everyone else uses the shared sender."""
+        user_id, account = self._user_id, self._account
+        if tenant_id and self._own:
+            try:
+                own = self._own(tenant_id)
+            except Exception:
+                log.warning("could not look up the company mailbox", exc_info=True)
+                own = None
+            if own:
+                user_id, account = own
         payload = {
-            "user_id": self._user_id,
+            "user_id": user_id,
             "arguments": {"recipient_email": to, "subject": subject, "body": body},
         }
-        if self._account:
-            payload["connected_account_id"] = self._account
+        if account:
+            payload["connected_account_id"] = account
         try:
             r = self._client.post(COMPOSIO_URL, json=payload, headers={"x-api-key": self._key})
             r.raise_for_status()
@@ -76,10 +90,15 @@ class ComposioNotifier:
         return True
 
 
-def get_notifier(cfg: Settings) -> Notifier:
+def get_notifier(
+    cfg: Settings, own_mailbox: Callable[[str], tuple[str, str] | None] | None = None
+) -> Notifier:
     if cfg.composio_api_key and cfg.composio_user_id:
         return ComposioNotifier(
-            cfg.composio_api_key, cfg.composio_user_id, cfg.composio_connected_account_id
+            cfg.composio_api_key,
+            cfg.composio_user_id,
+            cfg.composio_connected_account_id,
+            own_mailbox=own_mailbox,
         )
     return NoopNotifier()
 

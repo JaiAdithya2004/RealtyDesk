@@ -33,6 +33,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from frontdesk import integrations as ig
 from frontdesk.api.auth import (
     ApiError,
     BuyerCtx,
@@ -47,6 +48,7 @@ from frontdesk.api.data_routes import register_data_routes
 from frontdesk.api.directory import list_companies
 from frontdesk.api.export_routes import register_export_routes
 from frontdesk.api.followup_routes import register_followup_routes
+from frontdesk.api.integration_routes import register_integration_routes
 from frontdesk.api.outcome_routes import register_outcome_routes
 from frontdesk.api.privacy_routes import enforce as privacy_enforce
 from frontdesk.api.privacy_routes import register_privacy_routes
@@ -110,8 +112,14 @@ def create_app(
     cfg = settings or get_settings()
     limiter = limiter or SlidingWindowLimiter()
     tracer = tracer or engine.deps.tracer or NoopTracer()
-    notifier = notifier or get_notifier(cfg)
     factory = engine.deps.session_factory
+
+    def own_mailbox(tenant_id: str):
+        with factory() as s:
+            return ig.active_connection(s, tenant_id, "gmail")
+
+    notifier = notifier or get_notifier(cfg, own_mailbox)
+    calendar_api = ig.Composio(cfg.composio_api_key) if cfg.composio_api_key else None
     prod = cfg.environment != "dev"
 
     async def remind_loop():
@@ -381,7 +389,18 @@ def create_app(
             log.warning("could not prepare notification email", exc_info=True)
             return
         for to, subject, text_body in emails:
-            tasks.add_task(notifier.send, to, subject, text_body)
+            tasks.add_task(notifier.send, to, subject, text_body, tenant_id)
+
+    def sync_calendar(tenant_id: str) -> None:
+        """Put confirmed visits in the company's own Google Calendar (and take cancelled ones
+        out). Runs after the response; does nothing if the company has not connected one."""
+        if calendar_api is None:
+            return
+        try:
+            with factory() as s, s.begin():
+                ig.sync_calendar(s, calendar_api, tenant_id, engine.deps.clock())
+        except Exception:
+            log.warning("calendar sync failed", exc_info=True)
 
     # ---------------------------------------------------------------- public
     @app.get("/v1/directory")
@@ -417,6 +436,7 @@ def create_app(
             raise ApiError(400, "invalid_request", str(e)) from None
         if before is not None:
             queue_emails(tasks, ctx.tenant_id, tid, account, before)
+        tasks.add_task(sync_calendar, ctx.tenant_id)
         with factory() as s:
             last = s.scalar(
                 select(Message.id)
@@ -703,7 +723,11 @@ def create_app(
 
     @app.post("/v1/staff/approvals/{visit_id}")
     def decide(
-        visit_id: int, body: DecisionIn, ctx: StaffCtx = Depends(staff), s: Session = Depends(db)
+        visit_id: int,
+        body: DecisionIn,
+        tasks: BackgroundTasks,
+        ctx: StaffCtx = Depends(staff),
+        s: Session = Depends(db),
     ):
         row = s.execute(
             select(Visit.status, Lead.thread_id)
@@ -734,6 +758,7 @@ def create_app(
         final = s.scalar(
             select(Visit.status).where(Visit.tenant_id == ctx.tenant_id, Visit.id == visit_id)
         )
+        tasks.add_task(sync_calendar, ctx.tenant_id)
         return {"visit_id": visit_id, "visit_status": final, "buyer_notified_with": r.reply}
 
     @app.get("/v1/staff/guard-events")
@@ -768,6 +793,7 @@ def create_app(
     register_followup_routes(app, engine, staff, db, notifier, cfg)
     register_export_routes(app, staff, db)
     register_calendar_routes(app, engine, staff, db, cfg)
+    register_integration_routes(app, engine, staff, db, cfg)
     register_buyer_routes(app, engine, db, throttle, client_ip, cfg)
     register_staff_account_routes(app, engine, db, throttle, client_ip, cfg, staff, notifier)
     register_privacy_routes(app, engine, staff, db, buyer, throttle, client_ip, cfg)

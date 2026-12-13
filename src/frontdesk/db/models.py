@@ -203,6 +203,28 @@ class StaffLink(Base):
     )
 
 
+class TenantConnection(Base):
+    """A company's own Gmail or Google Calendar, linked through Composio. The Google
+    tokens live at Composio; we keep only the ids needed to use the connection."""
+
+    __tablename__ = "tenant_connections"
+
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey(f"{SCHEMA}.tenants.tenant_id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    composio_user_id: Mapped[str] = mapped_column(Text)
+    composio_account_id: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('gmail', 'calendar')", name="kind_valid"),
+        CheckConstraint("status IN ('pending', 'active')", name="status_valid"),
+    )
+
+
 class Project(Base):
     __tablename__ = "projects"
 
@@ -356,6 +378,8 @@ class Visit(Base):
     # Set when the reminder email goes out, so a reminder is never sent twice.
     first_reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     second_reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The event made in the company's Google Calendar, so a cancelled visit can remove it.
+    gcal_event_id: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
         _tenant_fk("leads", "lead_id"),

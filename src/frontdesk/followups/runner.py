@@ -300,7 +300,7 @@ def _email(notifier, cfg, company, tenant_id, to, lang, body) -> bool:
     link = f"{cfg.dashboard_url.rstrip('/')}/c/{tenant_id}"
     footer = templates.render("followup_footer", lang, company=company, link=link)
     subject = templates.render("followup_subject", lang, company=company)
-    return notifier.send(to, subject, f"{body}\n\n{footer}")
+    return notifier.send(to, subject, f"{body}\n\n{footer}", tenant_id=tenant_id)
 
 
 def settle_decision(

@@ -92,6 +92,7 @@ def _remind(factory, notifier: Notifier, column, tenant_id: str, visit_id: int, 
         email,
         templates.render("reminder_subject", lang, **fields),
         templates.render("reminder_body", lang, **fields),
+        tenant_id=tenant_id,
     )
     if not ok:
         # Give it back so the next check tries again (the visit time bounds the retries).

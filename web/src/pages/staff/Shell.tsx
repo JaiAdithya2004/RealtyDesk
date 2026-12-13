@@ -12,6 +12,7 @@ const NAV = [
   ["/staff", "Home"],
   ["/staff/visits", "Visits"],
   ["/staff/calendar", "Calendar"],
+  ["/staff/integrations", "Connections"],
   ["/staff/leads", "Leads"],
   ["/staff/followups", "Follow-ups"],
   ["/staff/handoffs", "Handoffs"],

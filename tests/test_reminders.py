@@ -22,7 +22,7 @@ class Mailbox:
     def __init__(self, works: bool = True):
         self.works, self.sent = works, []
 
-    def send(self, to, subject, body):
+    def send(self, to, subject, body, tenant_id=None):
         if self.works:
             self.sent.append((to, subject, body))
         return self.works

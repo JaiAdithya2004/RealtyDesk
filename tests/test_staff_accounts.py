@@ -25,7 +25,7 @@ class Mail:
         self.enabled = enabled
         self.sent = []
 
-    def send(self, to, subject, body):
+    def send(self, to, subject, body, tenant_id=None):
         self.sent.append((to, subject, body))
         return True
 
