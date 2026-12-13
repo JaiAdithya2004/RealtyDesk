@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { API_URL } from "../../api";
 import { dateTime } from "../../format";
 import { Alert, Badge, Button, Card, Field, PageTitle, inputClass, useLoad } from "../../ui";
@@ -39,6 +39,23 @@ const NAMES: Record<string, string> = {
   sun: "Sunday",
 };
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"];
+
+/** "Mon to Fri 11:00, 14:00" style lines: neighbouring days with the same times are grouped. */
+function summary(week: Record<string, string[]>): { days: string; times: string }[] {
+  const keys = Object.keys(NAMES);
+  const out: { from: number; to: number; times: string }[] = [];
+  keys.forEach((d, i) => {
+    const times = (week[d] ?? []).join(", ") || "closed";
+    const last = out[out.length - 1];
+    if (last && last.times === times) last.to = i;
+    else out.push({ from: i, to: i, times });
+  });
+  const short = (i: number) => NAMES[keys[i]].slice(0, 3);
+  return out.map((g) => ({
+    days: g.from === g.to ? short(g.from) : `${short(g.from)} to ${short(g.to)}`,
+    times: g.times,
+  }));
+}
 
 const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -90,7 +107,15 @@ function Body({ initial }: { initial: View }) {
     );
 
   return (
-    <div className="grid max-w-5xl items-start gap-4 lg:grid-cols-[1.4fr_1fr]">
+    <div className="max-w-5xl space-y-4">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-semibold">Next {s.horizon_days} days</span>
+        <Badge tone="green">{v.slots_ahead.open} open</Badge>
+        <Badge tone="amber">{v.slots_ahead.taken} taken</Badge>
+        <Badge>{v.slots_ahead.closed} closed</Badge>
+        <span className="text-xs text-slate-500">across all your projects</span>
+      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-[1.4fr_1fr]">
       <div className="space-y-4">
         <Times s={s} setS={setS} />
         <Rules s={s} setS={setS} />
@@ -108,17 +133,23 @@ function Body({ initial }: { initial: View }) {
         </p>
       </div>
       <div className="space-y-4">
-        <Card>
-          <h2 className="font-bold">Next {s.horizon_days} days</h2>
-          <div className="mt-2 flex gap-2 text-sm">
-            <Badge tone="green">{v.slots_ahead.open} open</Badge>
-            <Badge tone="amber">{v.slots_ahead.taken} taken</Badge>
-            <Badge>{v.slots_ahead.closed} closed</Badge>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">Counted across all your projects.</p>
+        <Card className="space-y-2">
+          <h2 className="font-bold">Your Google Calendar</h2>
+          <p className="text-sm text-slate-600">
+            Connect it once and every confirmed visit is added to your own calendar, and removed if the buyer cancels.
+          </p>
+          <Link to="/staff/integrations" className="inline-block text-sm font-semibold underline">
+            Connect on the Connections page
+          </Link>
         </Card>
-        <Feed v={v} run={run} busy={busy} />
         <Connect v={v} run={run} busy={busy} />
+        <details className="rounded-2xl border border-line bg-white p-4">
+          <summary className="cursor-pointer font-bold">Outlook, Apple or another calendar</summary>
+          <div className="mt-3">
+            <Feed v={v} run={run} busy={busy} />
+          </div>
+        </details>
+      </div>
       </div>
     </div>
   );
@@ -128,6 +159,7 @@ function Times({ s, setS }: { s: Schedule; setS: (s: Schedule) => void }) {
   const [from, setFrom] = useState("10:00");
   const [to, setTo] = useState("18:00");
   const [every, setEvery] = useState(60);
+  const [byDay, setByDay] = useState(false);
 
   const setDay = (d: string, times: string[]) =>
     setS({ ...s, week: { ...s.week, [d]: [...new Set(times)].sort() } });
@@ -199,11 +231,24 @@ function Times({ s, setS }: { s: Schedule; setS: (s: Schedule) => void }) {
         </div>
       </div>
 
-      <ul className="divide-y divide-slate-100">
-        {Object.keys(NAMES).map((d) => (
-          <DayRow key={d} name={NAMES[d]} times={s.week[d] ?? []} onChange={(t) => setDay(d, t)} />
+      <div className="space-y-1 text-sm">
+        {summary(s.week).map((l) => (
+          <p key={l.days}>
+            <span className="font-medium">{l.days}</span>{" "}
+            <span className="text-slate-600">{l.times}</span>
+          </p>
         ))}
-      </ul>
+      </div>
+      <Button type="button" variant="ghost" onClick={() => setByDay(!byDay)}>
+        {byDay ? "Hide day-by-day times" : "Edit by day"}
+      </Button>
+      {byDay && (
+        <ul className="divide-y divide-slate-100">
+          {Object.keys(NAMES).map((d) => (
+            <DayRow key={d} name={NAMES[d]} times={s.week[d] ?? []} onChange={(t) => setDay(d, t)} />
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }
@@ -326,7 +371,7 @@ function Feed({ v, run, busy }: { v: View; run: Runner; busy: boolean }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => setCopied(false), [url]);
   return (
-    <Card className="space-y-3">
+    <div className="space-y-3">
       <h2 className="font-bold">See visits in your calendar</h2>
       <p className="text-sm text-slate-600">
         Subscribe to this address in Google Calendar (Other calendars, From URL), Outlook or Apple Calendar. Booked
@@ -360,7 +405,7 @@ function Feed({ v, run, busy }: { v: View; run: Runner; busy: boolean }) {
           Create my calendar address
         </Button>
       )}
-    </Card>
+    </div>
   );
 }
 
