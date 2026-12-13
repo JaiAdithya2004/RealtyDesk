@@ -1,0 +1,40 @@
+{"id": "d01", "lang": "en", "q": "swiming pool in skyline?", "rel": ["aarav-skyline-brochure#amenities", "aarav-skyline-faq#faq-pool"]}
+{"id": "d02", "lang": "en", "q": "kaveri greens handover date", "rel": ["kaveri-greens-brochure#construction", "kaveri-greens-faq#faq-possession"]}
+{"id": "d03", "lang": "en", "q": "can i bring my dog to lakeview", "rel": ["lakeview-residences-faq#faq-pets"]}
+{"id": "d04", "lang": "en", "q": "how close is the hospital to the gachibowli project", "rel": ["lakeview-residences-brochure#connectivity", "lakeview-residences-faq#faq-school"]}
+{"id": "d05", "lang": "hinglish", "q": "lakeview me parking kitni hai bhai", "rel": ["lakeview-residences-brochure#parking", "lakeview-residences-faq#faq-parking"]}
+{"id": "d06", "lang": "en", "q": "do i need ID for the tour", "rel": ["visit-policy#what-to-bring"]}
+{"id": "d07", "lang": "en", "q": "what time do you close for visits", "rel": ["visit-policy#visit-hours"]}
+{"id": "d08", "lang": "en", "q": "is the project registered under RERA, how to confirm", "rel": ["rera-explained#check-registration", "rera-explained#faq-rera-hinglish"]}
+{"id": "d09", "lang": "hinglish", "q": "mera loan approve hoga ya nahi, bank kya dekhta hai", "rel": ["home-loan-guide#eligibility", "home-loan-guide#faq-loan-hinglish"]}
+{"id": "d10", "lang": "en", "q": "salary slips needed for loan?", "rel": ["home-loan-guide#documents"]}
+{"id": "d11", "lang": "en", "q": "emi starts after possession or earlier", "rel": ["home-loan-guide#subvention"]}
+{"id": "d12", "lang": "en", "q": "i live in dubai can i purchase", "rel": ["nri-buyers#nri-eligibility"]}
+{"id": "d13", "lang": "en", "q": "cant travel from abroad, can i see the flat on video", "rel": ["nri-buyers#nri-visit"]}
+{"id": "d14", "lang": "en", "q": "NRE account payment allowed?", "rel": ["nri-buyers#nri-payments"]}
+{"id": "d15", "lang": "en", "q": "overseas address proof power of attorney", "rel": ["documents-checklist#nri-docs"]}
+{"id": "d16", "lang": "en", "q": "what is in the agreement for sale", "rel": ["buying-process#agreement"]}
+{"id": "d17", "lang": "en", "q": "step by step process from enquiry to getting keys", "rel": ["buying-process#steps"]}
+{"id": "d18", "lang": "hinglish", "q": "kal ki visit cancel karni hai", "rel": ["visit-policy#reschedule"]}
+{"id": "d19", "lang": "en", "q": "who confirms my visit slot", "rel": ["visit-policy#booking-visit"]}
+{"id": "d20", "lang": "en", "q": "refund if i back out of the purchase", "rel": ["cancellation-policy#process", "cancellation-policy#what-chat-cannot-do"]}
+{"id": "d21", "lang": "en", "q": "how many towers does aarav skyline have", "rel": ["aarav-skyline-brochure#overview"]}
+{"id": "d22", "lang": "en", "q": "kaveri greens how many bhk options", "rel": ["kaveri-greens-brochure#units", "kaveri-greens-brochure#overview"]}
+{"id": "d23", "lang": "en", "q": "is there a kids pool in kaveri", "rel": ["kaveri-greens-brochure#amenities", "kaveri-greens-faq#faq-pool"]}
+{"id": "d24", "lang": "en", "q": "does lakeview have ev chargers", "rel": ["lakeview-residences-brochure#parking", "lakeview-residences-faq#faq-parking"]}
+{"id": "d25", "lang": "en", "q": "metro nearby hinjewadi project", "rel": ["kaveri-greens-faq#faq-transit", "kaveri-greens-brochure#connectivity"]}
+{"id": "d26", "lang": "hinglish", "q": "kaveri greens kitna complete ho gaya hai", "rel": ["kaveri-greens-brochure#construction", "kaveri-greens-faq#faq-possession"]}
+{"id": "d27", "lang": "en", "q": "skyline clubhouse sqft", "rel": ["aarav-skyline-brochure#amenities"]}
+{"id": "d28", "lang": "hinglish", "q": "RERA kya hota hai", "rel": ["rera-explained#what-is-rera"]}
+{"id": "d29", "lang": "en", "q": "title documents and commencement certificate", "rel": ["documents-checklist#property-docs"]}
+{"id": "d30", "lang": "hinglish", "q": "pan aadhaar chat me bhej du?", "rel": ["documents-checklist#identity"]}
+{"id": "d31", "lang": "en", "q": "do u take booking money here", "rel": ["buying-process#booking"]}
+{"id": "d32", "lang": "en", "q": "squash court which project", "rel": ["aarav-skyline-brochure#amenities"]}
+{"id": "d33", "lang": "en", "q": "pet park", "rel": ["lakeview-residences-faq#faq-pets"]}
+{"id": "d34", "lang": "hinglish", "q": "ghar loan kitne stages me milta hai", "rel": ["home-loan-guide#subvention"]}
+{"id": "d35", "lang": "hinglish", "q": "gachibowli me school kitna paas hai", "rel": ["lakeview-residences-faq#faq-school", "lakeview-residences-brochure#connectivity"]}
+{"id": "d36", "lang": "en", "q": "expressway distance from sector 82", "rel": ["aarav-skyline-faq#faq-transit", "aarav-skyline-brochure#connectivity"]}
+{"id": "d37", "lang": "en", "q": "how many parking spots for a 2bhk at skyline", "rel": ["aarav-skyline-brochure#parking", "aarav-skyline-faq#faq-parking"]}
+{"id": "d38", "lang": "en", "q": "ground floor garden pets kaveri", "rel": ["kaveri-greens-faq#faq-pets"]}
+{"id": "d39", "lang": "en", "q": "what to wear to site visit", "rel": ["visit-policy#what-to-bring"]}
+{"id": "d40", "lang": "hinglish", "q": "visit ke time kya le jaana hai", "rel": ["visit-policy#what-to-bring"]}

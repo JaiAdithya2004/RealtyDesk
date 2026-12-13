@@ -20,6 +20,10 @@ log = logging.getLogger("frontdesk.rag")
 
 Mode = Literal["fts", "dense", "hybrid"]
 RRF_K = 60
+# Keyword-leg weight per embedding model, chosen on the dev queries (python -m frontdesk.rag.tune).
+# Gemini's meaning leg is strong enough that the keyword leg only helps as a tie-breaker; the
+# local model has not been tuned, so it keeps equal weights.
+GEMINI_KEYWORD_WEIGHT = 0.1
 
 # Words that carry no retrieval signal in English or romanised Hinglish.
 _STOP = set(
@@ -30,6 +34,11 @@ _STOP = set(
     "kitna kitni kitne wala wali hum aap mujhe mera meri hamara chahiye batao bataiye hota hoti".split()
 )
 _TOKEN = re.compile(r"\w+", re.UNICODE)
+
+
+def default_weights(embedder) -> dict[str, float]:
+    name = getattr(embedder, "name", "") or ""
+    return {"fts": GEMINI_KEYWORD_WEIGHT} if name.startswith("gemini") else {}
 
 
 def query_tokens(q: str) -> list[str]:
@@ -120,8 +129,16 @@ def search(
     pool: int = 20,
     project_name: str | None = None,
     reranker: Reranker | None = None,
+    weights: dict[str, float] | None = None,
+    rrf_k: int = RRF_K,
 ) -> Outcome:
-    """Top-k passages. Without an embedder, hybrid degrades to keyword-only."""
+    """Top-k passages. Without an embedder, hybrid degrades to keyword-only.
+
+    ``weights`` scales each leg's reciprocal-rank contribution ({"fts": 0.5} halves the
+    keyword leg); left out, it is the tuned default for the embedder (equal legs for any model
+    that has not been tuned). ``rrf_k`` is the fusion constant.
+    """
+    weights = default_weights(embedder) if weights is None else weights
     legs: dict[str, list] = {}
     top_sim = None
     vec = None
@@ -142,7 +159,7 @@ def search(
         for rank, r in enumerate(rows, 1):
             h = hits.setdefault(r.id, _hit(r))
             h.ranks[name] = rank
-            h.score += 1.0 / (RRF_K + rank)
+            h.score += weights.get(name, 1.0) / (rrf_k + rank)
     ordered = sorted(hits.values(), key=lambda h: (-h.score, h.chunk_id))
     top_rerank = None
     if reranker is not None and ordered:
