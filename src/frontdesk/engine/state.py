@@ -14,7 +14,9 @@ class AgentState(TypedDict, total=False):
     slots: dict
     lang: str
     lead_id: int | None
+    offered_slots: list[int]  # visit times shown to the buyer, so a later reply can pick one
     # per-turn working state (reset in pre_guards)
+    offered_before: list[int]  # the times that had been shown before this message
     intent: str
     guard_action: str  # pass | handoff | reply
     guard_flags: list[str]

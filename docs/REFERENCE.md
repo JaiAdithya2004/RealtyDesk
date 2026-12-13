@@ -102,7 +102,24 @@ Without a Claude credential the chat fails closed: the buyer gets the handoff me
 python -m frontdesk.tenants create <tenant_id> "Firm Name" --origin https://firm.example --contact sales@firm.example --staff "Anita"
 ```
 
-Prints the site key and staff token **once** (only hashes are stored). `add-staff`, `disable-staff`, `set-origins`, `rotate-site-key` and `list` manage it afterwards. There is no self-serve signup by design.
+Prints the site key and staff token **once** (only hashes are stored). `add-staff`, `disable-staff`, `set-origins`, `rotate-site-key` and `list` manage it afterwards. There is no self-serve signup by design: the platform owner creates each company.
+
+To give a company a normal email + password login instead of a token, invite its first administrator:
+
+```bash
+python -m frontdesk.tenants create acme "Acme Realty" --origin https://acme.example --admin-email founder@acme.example --admin-name "Priya Shah"
+python -m frontdesk.tenants invite acme "Rahul Khanna" rahul@acme.example --role staff
+```
+
+Each prints a single-use link (valid 7 days). The person opens it and chooses their own password.
+
+## Company staff login
+
+Staff sign in at `/staff` with **email + password** (a 12-hour session), with "Forgot password?" (an emailed single-use link, 2 hours) and, as a backup for scripts, the older access token. Administrators get a **Team** page to invite colleagues (the invitation is emailed, and the link is also shown once in case email is off), disable or re-enable people (which signs them out at once) and send a new invitation. Passwords are salted scrypt hashes, sign-in attempts are rate-limited per address and per email, a wrong email and a wrong password give the same answer, and a reset never reveals whether an email has a login. Seed data has `anita@<company>.example` (administrator) and `rahul@<company>.example` with the demo password `dev-password-123`; replace these before going public.
+
+## My chats (buyers)
+
+A signed-in buyer's own messages are stamped with their account email, so `GET /v1/buyers/chats` lists their earlier chats across companies (newest first) and the web app shows them at `/chats`. Opening one continues that conversation. Chats held before signing in are not linked.
 
 ## Email notifications (optional)
 

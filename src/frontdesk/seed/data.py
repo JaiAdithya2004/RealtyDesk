@@ -149,6 +149,9 @@ def _round_price(x: float) -> int:
 STAFF = [("staff_anita", "Anita Desai"), ("staff_rahul", "Rahul Khanna")]
 
 
+DEV_PASSWORD = "dev-password-123"  # demo only; real staff choose their own via an invitation
+
+
 def staff_token(tenant_id: str, staff_id: str) -> str:
     """Dev-only bearer token. Real deployments issue random tokens."""
     return f"dev-staff-token-{tenant_id}-{staff_id}"
@@ -191,6 +194,9 @@ def build_dataset(now: datetime, seed: int = SEED) -> Dataset:
                     tenant_id=t["tenant_id"],
                     staff_id=staff_id,
                     name=name,
+                    # Seed-only sign-in for the demo: anita@<tenant>.example, see DEV_PASSWORD.
+                    email=f"{staff_id.removeprefix('staff_')}@{t['tenant_id'].replace('_', '')}.example",
+                    role="admin" if staff_id == "staff_anita" else "staff",
                     token_hash=hashlib.sha256(
                         staff_token(t["tenant_id"], staff_id).encode()
                     ).hexdigest(),

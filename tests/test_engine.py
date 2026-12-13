@@ -256,7 +256,7 @@ def test_visit_pauses_for_approval_then_resumes_after_restart(engine, make_engin
     eng, c = make_engine_(llm), conv()
     tid = f"{T}:{c}"
 
-    r = eng.handle_message(T, c, "book the earliest visit, I'm Kiran 98765 43210")
+    r = eng.handle_message(T, c, "book the earliest visit, tomorrow, I'm Kiran 98765 43210")
     assert r.status == "awaiting_approval"
     # buyer already has the 'pending' reply in the outbox while the graph is paused
     assert msgs(engine, tid)[-1] == (
@@ -295,7 +295,7 @@ def test_rejection_frees_the_slot(engine, make_engine_):
     llm = FakeLLM()
     script_booking(llm, slot_id)
     eng, c = make_engine_(llm), conv()
-    eng.handle_message(T, c, "book it")
+    eng.handle_message(T, c, "book it for tomorrow")
     r = eng.resume_approval(T, f"{T}:{c}", approved=False, staff_id="staff_raj", note="unit sold")
     assert r.status == "ok" and "couldn't confirm" in r.reply
     with Session(engine) as s:
@@ -308,7 +308,7 @@ def test_blank_staff_id_cannot_approve(engine, make_engine_):
     script_booking(llm, slot_id)
     eng, c = make_engine_(llm), conv()
     tid = f"{T}:{c}"
-    eng.handle_message(T, c, "book it")
+    eng.handle_message(T, c, "book it for tomorrow")
     for bad in ("", "   "):
         eng.resume_approval(T, tid, approved=True, staff_id=bad)
         assert eng.pending_interrupt(tid) is not None  # still waiting
@@ -324,7 +324,7 @@ def test_buyer_messages_while_pending_do_not_orphan_the_approval(engine, make_en
     script_booking(llm, slot_id)
     eng, c = make_engine_(llm), conv()
     tid = f"{T}:{c}"
-    eng.handle_message(T, c, "book it")
+    eng.handle_message(T, c, "book it for tomorrow")
     calls_before = len(llm.calls)
     r = eng.handle_message(T, c, "any update?")
     assert r.status == "awaiting_approval" and "waiting" in r.reply
@@ -339,7 +339,7 @@ def test_approval_window_expiry_is_reported(engine, make_engine_, clock):
     script_booking(llm, slot_id)
     eng, c = make_engine_(llm), conv()
     tid = f"{T}:{c}"
-    eng.handle_message(T, c, "book it")
+    eng.handle_message(T, c, "book it for tomorrow")
     clock.state["now"] = NOW + timedelta(hours=5)
     r = eng.resume_approval(T, tid, approved=True, staff_id="staff_late")
     assert r.status == "ok" and "timed out" in r.reply
@@ -352,7 +352,7 @@ def test_staff_from_another_tenant_cannot_resume(engine, make_engine_):
     llm = FakeLLM()
     script_booking(llm, slot_id)
     eng, c = make_engine_(llm), conv()
-    eng.handle_message(T, c, "book it")
+    eng.handle_message(T, c, "book it for tomorrow")
     with pytest.raises(PermissionError):
         eng.resume_approval("kestrel_homes", f"{T}:{c}", approved=True, staff_id="staff_x")
     with pytest.raises(LookupError):

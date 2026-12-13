@@ -107,7 +107,7 @@ def test_a_visit_request_emails_the_sales_desk_once(setup, engine):
     client, llm, mail = setup
     conv = new_conv()
     script_booking(llm, free_slot_id(engine))
-    r = say(client, conv, "Book it. I'm Kiran, 98765 43210")
+    r = say(client, conv, "Book it for tomorrow. I'm Kiran, 98765 43210")
     assert r.json()["status"] == "awaiting_approval"
     assert len(mail.sent) == 1
     to, subject, body = mail.sent[0]
@@ -135,5 +135,5 @@ def test_a_mail_failure_never_breaks_the_chat(setup, engine):
     client, llm, mail = setup
     mail.send = lambda *a: False
     script_booking(llm, free_slot_id(engine))
-    r = say(client, new_conv(), "Book it. I'm Kiran, 98765 43210")
+    r = say(client, new_conv(), "Book it for tomorrow. I'm Kiran, 98765 43210")
     assert r.status_code == 200 and r.json()["status"] == "awaiting_approval"

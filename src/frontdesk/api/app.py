@@ -51,6 +51,7 @@ from frontdesk.api.outcome_routes import register_outcome_routes
 from frontdesk.api.privacy_routes import enforce as privacy_enforce
 from frontdesk.api.privacy_routes import register_privacy_routes
 from frontdesk.api.ratelimit import RateLimiter, SlidingWindowLimiter
+from frontdesk.api.staff_accounts import register_staff_account_routes
 from frontdesk.api.visit_routes import register_visit_routes
 from frontdesk.config import Settings, get_settings
 from frontdesk.db.models import (
@@ -343,7 +344,7 @@ def create_app(
         authorization: str | None = Header(None),
     ) -> StaffCtx:
         throttle(f"ip:{client_ip(request)}", cfg.staff_rate_per_token)
-        ctx = authenticate_staff(s, authorization)
+        ctx = authenticate_staff(s, authorization, engine.deps.clock())
         throttle(f"staff:{ctx.token_hash}", cfg.staff_rate_per_token)
         return ctx
 
@@ -482,7 +483,12 @@ def create_app(
     # ----------------------------------------------------------------- staff
     @app.get("/v1/staff/me")
     def me(ctx: StaffCtx = Depends(staff)):
-        return {"tenant_id": ctx.tenant_id, "staff_id": ctx.staff_id, "name": ctx.name}
+        return {
+            "tenant_id": ctx.tenant_id,
+            "staff_id": ctx.staff_id,
+            "name": ctx.name,
+            "role": ctx.role,
+        }
 
     def lead_row(ld: Lead, deletion_due: datetime | None = None) -> dict:
         return {
@@ -763,6 +769,7 @@ def create_app(
     register_export_routes(app, staff, db)
     register_calendar_routes(app, engine, staff, db, cfg)
     register_buyer_routes(app, engine, db, throttle, client_ip, cfg)
+    register_staff_account_routes(app, engine, db, throttle, client_ip, cfg, staff, notifier)
     register_privacy_routes(app, engine, staff, db, buyer, throttle, client_ip, cfg)
     register_outcome_routes(app, engine, staff, db, cfg)
     return app

@@ -13,6 +13,19 @@ from frontdesk.seed.data import build_dataset
 # Chat tests do not click through the privacy notice; the privacy tests turn it back on.
 os.environ["CONSENT_REQUIRED"] = "false"  # forced: a real .env may say true
 
+# Tests never talk to real outside services, whatever keys a developer has in .env.
+for _name in (
+    "GOOGLE_CLIENT_ID",
+    "COMPOSIO_API_KEY",
+    "COMPOSIO_USER_ID",
+    "COMPOSIO_CONNECTED_ACCOUNT_ID",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+):
+    os.environ[_name] = ""
+for _name in ("LANGFUSE_HOST", "LANGFUSE_BASE_URL"):
+    os.environ.pop(_name, None)
+
 # Fixed clock so seeded data is identical on every run.
 NOW = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)
 

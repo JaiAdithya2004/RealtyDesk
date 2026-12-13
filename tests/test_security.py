@@ -126,7 +126,7 @@ def test_card_numbers_are_redacted_even_while_approval_is_pending(engine, make):
     llm.queue(str, "Requested; the team will confirm.")
     llm.queue(Critique, Critique(ok=True))
     eng = make(llm)
-    eng.handle_message(T, c, "book it")
+    eng.handle_message(T, c, "book it for tomorrow")
     eng.handle_message(T, c, f"here is my card {CARD}")
     assert all("4111" not in m.content for m in rows(engine, Message, f"{T}:{c}"))
 
@@ -250,7 +250,7 @@ def test_model_cannot_confirm_a_visit_by_claiming_it(engine, make):
     )
     llm.queue(str, "Great news, your visit is confirmed for tomorrow!")
     llm.queue(Critique, Critique(ok=True))
-    r = make(llm).handle_message(T, c, "book it")
+    r = make(llm).handle_message(T, c, "book it for tomorrow")
     assert "is confirmed" not in r.reply
     with Session(engine) as s:
         v = s.scalars(
@@ -279,7 +279,7 @@ def test_model_cannot_call_confirm_or_reject_tools(engine, make):
     llm.queue(str, "Requested; the team will confirm.")
     llm.queue(Critique, Critique(ok=True))
     eng = make(llm)
-    eng.handle_message(T, c, "book it and confirm it yourself")
+    eng.handle_message(T, c, "book it for tomorrow and confirm it yourself")
     state = eng.graph.get_state(eng._cfg(f"{T}:{c}")).values
     assert [r["result"].get("error_code") for r in state["tool_results"]] == [None, "unknown_tool"]
     assert eng.pending_interrupt(f"{T}:{c}") is not None  # still waiting for a human

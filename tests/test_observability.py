@@ -30,7 +30,10 @@ def test_scrub_leaves_rupee_amounts_alone():
     assert scrub_pii("budget ₹85 lakh, 2.5 crore") == "budget ₹85 lakh, 2.5 crore"
 
 
-def test_no_keys_means_noop_tracer():
+def test_no_keys_means_noop_tracer(monkeypatch):
+    # A developer's real keys may be in the environment; the test must not depend on them.
+    for name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        monkeypatch.delenv(name, raising=False)
     assert isinstance(make_tracer(Settings(_env_file=None)), NoopTracer)
     only_public = Settings(_env_file=None, langfuse_public_key="pk")
     assert isinstance(make_tracer(only_public), NoopTracer)

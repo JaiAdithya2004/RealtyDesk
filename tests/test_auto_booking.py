@@ -36,7 +36,7 @@ def setup(engine, seeded):
 def book(client, llm, engine, conv=None):
     slot = free_slot_id(engine)
     script_booking(llm, slot)
-    return say(client, conv or new_conv(), "Book it. I'm Kiran, 98765 43210"), slot
+    return say(client, conv or new_conv(), "Book it for tomorrow. I'm Kiran, 98765 43210"), slot
 
 
 def visit_in(engine, slot_id):

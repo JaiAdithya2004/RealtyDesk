@@ -50,8 +50,16 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
     () => (key ? buyerApi(key) : companyApi(companyId ?? "", buyer?.token ?? "")),
     [key, companyId, buyer?.token],
   );
-  const about = useSearchParams()[0].get("about");
-  const [convId, setConvId] = useState(() => conversationId(siteKey));
+  const params = useSearchParams()[0];
+  const about = params.get("about");
+  const opened = params.get("conv"); // from "My chats": open that earlier conversation
+  const [convId, setConvId] = useState(() => {
+    if (opened && /^[\w-]{16,80}$/.test(opened)) {
+      localStorage.setItem(`conv:${siteKey}`, opened);
+      return opened;
+    }
+    return conversationId(siteKey);
+  });
   const [site, setSite] = useState<Site | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [pending, setPending] = useState<string | null>(null);
@@ -185,7 +193,6 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
           <span className="flex size-10 items-center justify-center rounded-md bg-accent font-bold">{site?.name[0] ?? "F"}</span>
           <div>
             <h1 className="font-semibold">{site?.name ?? "Front desk"}</h1>
-            <p className="text-xs text-white/65">AI assistant · English or Hinglish</p>
           </div>
         </div>
         <button onClick={restart} className="rounded-md bg-white/15 px-3 py-1.5 text-xs hover:bg-white/25">

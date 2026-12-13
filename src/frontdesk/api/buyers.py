@@ -6,26 +6,26 @@
     GET  /v1/buyers/me
     POST /v1/buyers/google    Google sign-in token          -> session token (or "needs_profile")
     GET  /v1/auth/config      which sign-in options are on
+    GET  /v1/buyers/chats     the signed-in buyer's earlier chats, newest first
 
 The token goes in `X-Buyer-Token`. Only its sha256 is stored. Passwords are stored as
 salted scrypt hashes. Email addresses are not verified yet.
 """
 
-import hashlib
-import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
 
 from fastapi import Depends, FastAPI, Header, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from frontdesk.api import google
 from frontdesk.api.auth import ApiError, sha256
-from frontdesk.db.models import Buyer, BuyerSession
+from frontdesk.db.models import Buyer, BuyerSession, Message, Tenant
+from frontdesk.passwords import DUMMY_HASH, check_password, hash_password
 from frontdesk.privacy import consent
 from frontdesk.tools.leads import normalise_indian_phone
 
@@ -61,24 +61,6 @@ class Account:
     name: str
     email: str
     phone: str
-
-
-def _scrypt(password: str, salt: bytes) -> bytes:
-    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
-
-
-def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    return f"scrypt${salt.hex()}${_scrypt(password, salt).hex()}"
-
-
-def check_password(password: str, stored: str) -> bool:
-    _, salt, digest = stored.split("$")
-    return hmac.compare_digest(_scrypt(password, bytes.fromhex(salt)), bytes.fromhex(digest))
-
-
-# Checked when the email is unknown, so a wrong email takes as long as a wrong password.
-_DUMMY = hash_password(secrets.token_urlsafe(16))
 
 
 def find_account(s: Session, token: str | None, now) -> Account | None:
@@ -139,7 +121,7 @@ def register_buyer_routes(app: FastAPI, engine, db, throttle, client_ip, cfg) ->
     def login(body: LoginIn, request: Request, s: Session = Depends(db)):
         limit(request, body.email)
         b = s.scalars(select(Buyer).where(Buyer.email == body.email.lower())).first()
-        ok = check_password(body.password, b.password_hash if b else _DUMMY)
+        ok = check_password(body.password, b.password_hash if b else DUMMY_HASH)
         if b is None or not ok:
             raise ApiError(401, "bad_login", "Wrong email or password.")
         return start_session(s, b)
@@ -208,3 +190,55 @@ def register_buyer_routes(app: FastAPI, engine, db, throttle, client_ip, cfg) ->
         if body.accepted_privacy:
             consent.record(s, None, None, b.id, body.followups, engine.deps.clock())
         return start_session(s, b)
+
+    @app.get("/v1/buyers/chats")
+    def my_chats(s: Session = Depends(db), x_buyer_token: str | None = Header(None)):
+        """Chats this account has had, across every company. Found by the account email stamped
+        on the buyer's own messages while signed in; chats from before sign-in are not linked."""
+        a = find_account(s, x_buyer_token, engine.deps.clock())
+        if a is None:
+            raise ApiError(401, "sign_in_required", "Sign in to see your chats.")
+        mine = Message.meta["account"].astext == a.email
+        rows = s.execute(
+            select(
+                Message.tenant_id,
+                Message.thread_id,
+                func.max(Message.created_at).label("last_at"),
+                func.min(Message.id).label("first_id"),
+            )
+            .where(Message.role == "buyer", mine)
+            .group_by(Message.tenant_id, Message.thread_id)
+            .order_by(func.max(Message.created_at).desc())
+            .limit(50)
+        ).all()
+        names = dict(
+            s.execute(
+                select(Tenant.tenant_id, Tenant.name).where(
+                    Tenant.tenant_id.in_({r.tenant_id for r in rows})
+                )
+            ).all()
+        )
+        out = []
+        for r in rows:
+            first = s.scalar(select(Message.content).where(Message.id == r.first_id))
+            last = s.scalar(
+                select(Message.content)
+                .where(
+                    Message.tenant_id == r.tenant_id,
+                    Message.thread_id == r.thread_id,
+                    Message.role.in_(("buyer", "agent", "staff")),
+                )
+                .order_by(Message.id.desc())
+                .limit(1)
+            )
+            out.append(
+                {
+                    "company_id": r.tenant_id,
+                    "company_name": names.get(r.tenant_id, r.tenant_id),
+                    "conv_id": r.thread_id.split(":", 1)[1],
+                    "started_with": (first or "")[:80],
+                    "last_message": (last or "")[:140],
+                    "last_at": r.last_at.isoformat(),
+                }
+            )
+        return {"chats": out}

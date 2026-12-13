@@ -282,3 +282,33 @@ def test_google_token_checks(monkeypatch):
         google.verify("t", CID)
     with pytest.raises(google.GoogleError):
         google.verify("t", "")
+
+
+# ------------------------------------------------------------------ chat history
+def test_a_signed_in_buyer_can_list_their_earlier_chats(client, llm):  # noqa: F811
+    mine = signed_in(client)
+    other = signed_in(client)
+    for headers, text in ((mine, "hello from me"), (other, "hello from someone else")):
+        script_simple(llm)
+        say(client, new_conv(), text, headers={"X-Company": T, "Origin": ORIGIN, **headers})
+    script_simple(llm)
+    say(client, new_conv(), "a visitor with no account")  # anonymous (site key) chat
+
+    r = client.get("/v1/buyers/chats", headers=mine)
+    assert r.status_code == 200
+    chats = r.json()["chats"]
+    assert len(chats) == 1
+    c = chats[0]
+    assert c["company_id"] == T and c["started_with"] == "hello from me"
+    assert c["last_message"] and len(c["conv_id"]) >= 16
+    assert c["company_name"]
+    # The id is enough to reopen it through the normal chat route.
+    again = client.get(
+        f"/v1/chat/{c['conv_id']}/messages", headers={"X-Company": T, "Origin": ORIGIN, **mine}
+    )
+    assert [x["role"] for x in again.json()["messages"]][:1] == ["buyer"]
+
+
+def test_chat_history_needs_sign_in_and_is_empty_for_new_accounts(client):  # noqa: F811
+    assert client.get("/v1/buyers/chats").status_code == 401
+    assert client.get("/v1/buyers/chats", headers=signed_in(client)).json() == {"chats": []}

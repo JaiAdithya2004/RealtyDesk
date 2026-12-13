@@ -16,6 +16,7 @@ from frontdesk.engine.llm import FakeLLM
 from frontdesk.engine.memory import recall
 from frontdesk.engine.schemas import Critique, Slots, ToolDecision, Understanding
 from frontdesk.engine.service import Engine
+from frontdesk.timeutil import IST
 from tests.conftest import NOW
 from tests.test_api import new_conv
 from tests.test_engine import T, free_slot_id
@@ -38,7 +39,10 @@ def buyer(n: str) -> dict:
     return {"name": f"Buyer {n}", "phone": "9876543210", "email": f"{n}-{new_conv()}@example.com"}
 
 
-def turn(eng, llm, conv, calls=(), *, contact=None, intent="other", reply="Okay.", slots=None):
+def turn(
+    eng, llm, conv, calls=(), *, contact=None, intent="other", reply="Okay.", slots=None,
+    text="message for tomorrow",
+):  # fmt: skip
     """Script one buyer message: the tools the agent picks, then its reply."""
     llm.queue(Understanding, Understanding(intent=intent, slots=slots or Slots()))
     llm.queue(
@@ -48,7 +52,7 @@ def turn(eng, llm, conv, calls=(), *, contact=None, intent="other", reply="Okay.
     )
     llm.queue(str, reply)
     llm.queue(Critique, Critique(ok=True))
-    result = eng.handle_message(T, conv, "message", contact=contact)
+    result = eng.handle_message(T, conv, text, contact=contact)
     for q in llm._queues.values():  # fixed replies skip the model; drop what was not used
         q.clear()
     return result
@@ -281,3 +285,85 @@ def test_each_model_step_reports_where_the_chat_is():
         assert seen[node] == stage
     _traced(NoopTracer(), "send", lambda state: {}, p)({"thread_id": "t1"})  # not a visible step
     assert p.get("t1") == STAGES["reflect"]
+
+
+def test_visit_times_reach_the_models_already_in_indian_time():
+    from frontdesk.engine.graph import _slim
+
+    out = _slim(
+        {"data": [{"slot_id": 7, "starts_at": "2026-12-14T08:30:00+00:00", "stale": False}]}
+    )
+    row = out["data"][0]
+    assert row == {"slot_id": 7, "starts": "Mon 14 Dec, 2:00 PM IST"}
+    # Anything that is not a time is left alone.
+    assert _slim({"starts_at": "soon"}) == {"starts_at": "soon"}
+    assert _slim({"starts_at": "2026-12-14T05:30:00"}) == {"starts": "Mon 14 Dec, 11:00 AM IST"}
+
+
+# ------------------------------------------------------------------ the buyer chooses the time
+def test_the_agent_cannot_pick_a_time_the_buyer_never_chose(setup, engine):
+    """A message that names no time cannot lead to a held visit, whatever the model decides."""
+    eng, llm = setup
+    conv, slot = new_conv(), free_slot_id(engine)
+    r = turn(
+        eng, llm, conv, [("hold_visit", {"slot_id": slot})], contact=buyer("a"),
+        text="A-2103, the south facing one",
+    )  # fmt: skip
+    assert "booked" not in r.reply
+    assert last_tool_result(eng, conv)["error_code"] == "not_chosen"
+    with Session(engine) as s:
+        assert (
+            s.scalars(
+                select(m.Visit).where(
+                    m.Visit.slot_id == slot, m.Visit.status.in_(("confirmed", "pending_approval"))
+                )
+            ).first()
+            is None
+        )
+
+
+def test_a_time_shown_earlier_can_be_chosen_with_a_plain_yes(setup, engine):
+    eng, llm = setup
+    conv, who = new_conv(), buyer("b")
+    turn(
+        eng, llm, conv, [("find_slots", {"project_name": "Lakeview Residences"})], contact=who,
+        text="I want to see Lakeview",
+    )  # fmt: skip
+    shown = eng.graph.get_state(eng._cfg(f"{T}:{conv}")).values["offered_slots"]
+    assert shown
+    r = turn(
+        eng,
+        llm,
+        conv,
+        [("hold_visit", {"slot_id": shown[0]})],
+        contact=who,
+        text="yes the first one",
+    )
+    assert "is booked for" in r.reply
+
+
+def test_the_held_time_must_be_the_time_the_buyer_named(setup, engine):
+    eng, llm = setup
+    conv, slot = new_conv(), free_slot_id(engine)
+    with Session(engine) as s:
+        local = s.get(m.Slot, slot).starts_at.astimezone(IST)
+    wrong = f"tomorrow at {(local.hour + 3) % 24}:{local.minute:02d}"
+    r = turn(eng, llm, conv, [("hold_visit", {"slot_id": slot})], contact=buyer("c"), text=wrong)
+    assert "booked" not in r.reply
+    assert last_tool_result(eng, conv)["error_code"] == "time_mismatch"
+    right = f"tomorrow at {local.hour}:{local.minute:02d}"
+    r = turn(
+        eng, llm, new_conv(), [("hold_visit", {"slot_id": slot})], contact=buyer("d"), text=right
+    )
+    assert "is booked for" in r.reply
+
+
+def test_clock_times_are_read_in_english_and_hinglish():
+    from frontdesk.engine.graph import _clock_times
+
+    assert _clock_times("tomorrow 2 pm works") == {(14, 0)}
+    assert _clock_times("4:30 PM please") == {(16, 30)}
+    assert _clock_times("11 am") == {(11, 0)}
+    assert _clock_times("kal 2 baje") == {(2, 0), (14, 0)}
+    assert _clock_times("16:30") == {(16, 30)}
+    assert _clock_times("A-2103, floor 21, 600 sq ft, 62 lakh") == set()

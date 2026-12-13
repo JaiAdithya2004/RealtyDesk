@@ -24,3 +24,17 @@ def test_unencoded_at_sign_in_password():
 
 def test_already_encoded_password_is_not_double_encoded():
     assert parse("postgres://u:p%40ss1234@h:5432/db").password == "p@ss1234"
+
+
+def test_langfuse_host_accepts_either_name():
+    from frontdesk.config import Settings
+
+    assert Settings(_env_file=None).langfuse_host == "https://cloud.langfuse.com"
+    assert (
+        Settings(_env_file=None, LANGFUSE_HOST="https://a.example").langfuse_host
+        == "https://a.example"
+    )
+    assert (
+        Settings(_env_file=None, LANGFUSE_BASE_URL="https://b.example").langfuse_host
+        == "https://b.example"
+    )

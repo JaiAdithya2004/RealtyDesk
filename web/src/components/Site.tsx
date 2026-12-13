@@ -33,9 +33,14 @@ export function Header() {
             Explore homes
           </Link>
           {buyer ? (
-            <button onClick={() => void signOut()} className="px-2 hover:text-ink" title={buyer.email}>
-              Sign out
-            </button>
+            <>
+              <Link to="/chats" className="px-2 hover:text-ink">
+                My chats
+              </Link>
+              <button onClick={() => void signOut()} className="px-2 hover:text-ink" title={buyer.email}>
+                Sign out
+              </button>
+            </>
           ) : (
             <Link to="/signin?next=/explore" className="px-2 font-semibold text-ink hover:underline">
               Sign in

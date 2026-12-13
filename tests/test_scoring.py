@@ -178,7 +178,10 @@ def test_a_bad_sort_is_rejected(client):
 def test_the_score_follows_the_conversation(client, llm, engine):
     script_booking(llm, free_slot_id(engine))
     c = new_conv()
-    assert say(client, c, "book the earliest visit, I'm Kiran 98765 43210").status_code == 200
+    assert (
+        say(client, c, "book the earliest visit, tomorrow, I'm Kiran 98765 43210").status_code
+        == 200
+    )
 
     def kiran():
         rows = client.get("/v1/staff/leads", headers=staff_h()).json()["leads"]

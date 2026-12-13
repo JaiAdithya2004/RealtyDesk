@@ -1,6 +1,7 @@
 from functools import lru_cache
 from urllib.parse import quote, unquote
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -130,7 +131,11 @@ class Settings(BaseSettings):
     # Langfuse tracing (optional: no keys -> tracing is a no-op)
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
-    langfuse_host: str = "https://cloud.langfuse.com"
+    # Langfuse's own setup page calls this LANGFUSE_BASE_URL; both names work.
+    langfuse_host: str = Field(
+        "https://cloud.langfuse.com",
+        validation_alias=AliasChoices("LANGFUSE_HOST", "LANGFUSE_BASE_URL"),
+    )
     environment: str = "dev"
 
     @property

@@ -66,6 +66,33 @@ def add_staff(db: Session, tenant_id: str, name: str) -> tuple[str, str]:
     return staff_id, token
 
 
+def invite_admin(
+    db: Session, tenant_id: str, name: str, email: str, role: str = "admin"
+) -> tuple[str, str]:
+    """Add a person who signs in with email + password. Returns (staff_id, invitation link token).
+    The link is shown once; the person chooses their own password with it."""
+    from datetime import UTC, datetime
+
+    from frontdesk.api.staff_accounts import new_link, staff_id_for
+
+    _get(db, tenant_id)
+    email = email.strip().lower()
+    if not re.match(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$", email):
+        raise TenantError(f"{email!r} is not an email address")
+    if db.scalars(select(StaffUser).where(StaffUser.email == email)).first() is not None:
+        raise TenantError(f"{email} already has a staff login")
+    u = StaffUser(
+        tenant_id=tenant_id,
+        staff_id=staff_id_for(db, tenant_id, name),
+        name=name,
+        email=email,
+        role=role,
+    )
+    db.add(u)
+    db.flush()
+    return u.staff_id, new_link(db, u, "invite", datetime.now(UTC))
+
+
 def create_tenant(
     db: Session,
     tenant_id: str,
@@ -74,6 +101,8 @@ def create_tenant(
     origins: list[str],
     contact: str | None = None,
     staff: list[str] = (),
+    admin_email: str | None = None,
+    admin_name: str | None = None,
 ) -> dict:
     if not _TENANT_ID.match(tenant_id):
         raise TenantError(
@@ -94,11 +123,14 @@ def create_tenant(
         )
     )
     db.flush()
-    return {
+    out = {
         "tenant_id": tenant_id,
         "site_key": site_key,
         "staff": [(*add_staff(db, tenant_id, s), s) for s in staff],
     }
+    if admin_email:
+        out["invite"] = invite_admin(db, tenant_id, admin_name or name + " admin", admin_email)
+    return out
 
 
 def disable_staff(db: Session, tenant_id: str, staff_id: str) -> None:
@@ -143,11 +175,18 @@ def main(argv: list[str] | None = None) -> int:
         "--origin", action="append", default=[], help="allowed website origin; repeatable"
     )
     c.add_argument("--contact", help="email that receives visit approvals and handoffs")
+    c.add_argument("--admin-email", help="invite this person as the company's first administrator")
+    c.add_argument("--admin-name", help="their name (default: '<company> admin')")
     c.add_argument("--staff", action="append", default=[], help="staff member name; repeatable")
     for name, extra in (("add-staff", "name"), ("disable-staff", "staff_id")):
         p = sub.add_parser(name)
         p.add_argument("tenant_id")
         p.add_argument(extra)
+    p = sub.add_parser("invite", help="invite a person to sign in with email + password")
+    p.add_argument("tenant_id")
+    p.add_argument("name")
+    p.add_argument("email")
+    p.add_argument("--role", choices=["admin", "staff"], default="staff")
     p = sub.add_parser("set-origins")
     p.add_argument("tenant_id")
     p.add_argument("origins", nargs="+")
@@ -164,12 +203,28 @@ def main(argv: list[str] | None = None) -> int:
         with Session(make_engine(url)) as db, db.begin():
             if a.cmd == "create":
                 r = create_tenant(
-                    db, a.tenant_id, a.name, origins=a.origin, contact=a.contact, staff=a.staff
+                    db,
+                    a.tenant_id,
+                    a.name,
+                    origins=a.origin,
+                    contact=a.contact,
+                    staff=a.staff,
+                    admin_email=a.admin_email,
+                    admin_name=a.admin_name,
                 )
                 print(f"Created {r['tenant_id']}. Copy these now; they are not shown again.\n")
                 print(f"  site key (public):  {r['site_key']}")
                 for staff_id, token, who in r["staff"]:
                     print(f"  staff token for {who} ({staff_id}):  {token}")
+                if "invite" in r:
+                    print(f"  invitation for {a.admin_email} (7 days, one use):")
+                    print(f"    {s.dashboard_url.rstrip('/')}/staff/accept?token={r['invite'][1]}")
+            elif a.cmd == "invite":
+                staff_id, token = invite_admin(db, a.tenant_id, a.name, a.email, a.role)
+                print(
+                    f"Invited {a.email} as {staff_id} ({a.role}). Send them this link (7 days, one use):"
+                )
+                print(f"  {s.dashboard_url.rstrip('/')}/staff/accept?token={token}")
             elif a.cmd == "add-staff":
                 staff_id, token = add_staff(db, a.tenant_id, a.name)
                 print(f"Added {staff_id}. Token (shown once):  {token}")

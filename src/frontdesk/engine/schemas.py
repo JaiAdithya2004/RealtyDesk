@@ -68,5 +68,9 @@ class ToolDecision(BaseModel):
 
 
 class Critique(BaseModel):
-    ok: bool
-    issues: list[str] = Field(default_factory=list)
+    # `issues` comes first on purpose: the model decides what is wrong, then `ok` follows from it.
+    issues: list[str] = Field(
+        default_factory=list,
+        description="Real violations only, one sentence each. Empty if there are none.",
+    )
+    ok: bool = Field(description="false only if issues lists at least one real violation")

@@ -19,9 +19,10 @@ on resume.
 """
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -50,6 +51,7 @@ from frontdesk.tools import (
     reject_visit,
     submit_for_approval,
 )
+from frontdesk.tools._common import failure
 from frontdesk.tools.my_visits import ACCOUNT_KEY, release_visit
 from frontdesk.visibility import hide
 
@@ -117,6 +119,15 @@ _RAW_PRICE = {
 }
 
 
+def _ist(iso: str) -> str | None:
+    """'2026-12-14T08:30:00+00:00' -> 'Sun 14 Dec, 2:00 PM IST', or None if it is not a time."""
+    try:
+        dt = datetime.fromisoformat(iso)
+    except ValueError:
+        return None
+    return templates.when(dt if dt.tzinfo else dt.replace(tzinfo=UTC))
+
+
 def _slim(value, nested: bool = False):
     """Drop what the model does not need: nulls, "stale": false, a raw number that
     already has a display string, and per-row timestamps on fresh data."""
@@ -130,10 +141,82 @@ def _slim(value, nested: bool = False):
             continue
         if k in _RAW_PRICE and value.get(_RAW_PRICE[k]):
             continue
+        if k == "starts_at" and isinstance(v, str) and (shown := _ist(v)):
+            out["starts"] = shown  # already in IST: neither the writer nor the checker converts
+            continue
         if k == "as_of" and nested and not value.get("stale"):
             continue
         out[k] = _slim(v, nested or k == "data")
     return out
+
+
+# A buyer who names a time or a day ("2 pm", "tomorrow", "shaam", "Monday") has chosen one.
+_TIME_WORDS = re.compile(
+    r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|baje|bje)\b|\b\d{1,2}:\d{2}\b|"
+    r"\b(?:morning|afternoon|evening|noon|subah|dopahar|shaam|sham|tomorrow|today|kal|parso|aaj|"
+    r"mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|"
+    r"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b",
+    re.I,
+)
+
+
+_CLOCK = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje|bje)\b|\b(\d{1,2}):(\d{2})\b", re.I)
+
+
+def _clock_times(text: str) -> set[tuple[int, int]]:
+    """Clock times a buyer wrote, as (hour, minute) in 24-hour form. '2 baje' could be either half."""
+    found: set[tuple[int, int]] = set()
+    for m in _CLOCK.finditer(text):
+        if m.group(3):
+            hour, minute, word = int(m.group(1)), int(m.group(2) or 0), m.group(3).lower()
+            if hour > 12 or minute > 59:
+                continue
+            if word == "am":
+                found.add((hour % 12, minute))
+            elif word == "pm":
+                found.add((hour % 12 + 12, minute))
+            else:
+                found.update({(hour % 12, minute), (hour % 12 + 12, minute)})
+        else:
+            hour, minute = int(m.group(4)), int(m.group(5))
+            if hour < 24 and minute < 60:
+                found.add((hour, minute))
+    return found
+
+
+def _slot_not_chosen(state: AgentState, decision: dict, db: Session):
+    """Holding or moving a visit needs the buyer's choice, and it must be the time they chose:
+    a time they were shown earlier or one they name now, and if they name a clock time, that
+    exact time. The model may propose; it may not pick or change the time for them."""
+    if decision.get("tool") not in ("hold_visit", "reschedule_visit"):
+        return None
+    slot = (decision.get("args") or {}).get("slot_id")
+    said = state.get("user_text", "")
+    if slot not in state.get("offered_before", []) and not _TIME_WORDS.search(said):
+        return (
+            failure(
+                "not_chosen",
+                "The buyer has not chosen a time yet. Offer the open times and let them pick one.",
+            ),
+            [],
+        )
+    wanted = _clock_times(said)
+    if wanted and isinstance(slot, int):
+        starts = db.scalar(
+            select(Slot.starts_at).where(Slot.tenant_id == state["tenant_id"], Slot.id == slot)
+        )
+        if starts is not None:
+            local = starts.astimezone(IST)
+            if (local.hour, local.minute) not in wanted:
+                return (
+                    failure(
+                        "time_mismatch",
+                        "That slot is not the time the buyer named. Say which times are open "
+                        "and let them choose; never book a different time for them.",
+                    ),
+                    [],
+                )
+    return None
 
 
 def _account(state: AgentState) -> str | None:
@@ -186,7 +269,14 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         lang = state.get("lang") or guards.detect_lang_hint(text)
         s, tx = session()
         with s, tx:
-            add_message(s, state["tenant_id"], state["thread_id"], "buyer", text)
+            add_message(
+                s,
+                state["tenant_id"],
+                state["thread_id"],
+                "buyer",
+                text,
+                meta={"account": _account(state)} if _account(state) else None,
+            )
             banned = (
                 s.scalar(select(Tenant.banned_claims).where(Tenant.tenant_id == state["tenant_id"]))
                 or []
@@ -209,6 +299,7 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
                 )  # fmt: skip
         return {
             "messages": [{"role": "user", "content": text}],
+            "offered_before": state.get("offered_slots", []),
             "lang": lang,
             "intent": "other",
             "guard_action": verdict.action,
@@ -314,7 +405,8 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         with s, tx:
             if d.get("tool") == "find_slots":
                 top_up_visit_slots(s, state["tenant_id"], deps.clock())
-            res, dropped = call_tool(
+            chosen = _slot_not_chosen(state, d, s)
+            res, dropped = chosen or call_tool(
                 d.get("tool") or "",
                 d.get("args") or {},
                 db=s,
@@ -347,6 +439,9 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
             event(
                 state, "injected_arg", "tool", "flag", {"tool": d.get("tool"), "dropped": dropped}
             )
+        if res.ok and d.get("tool") == "find_slots":
+            shown = [x.slot_id for x in res.data.slots]
+            out["offered_slots"] = shown  # the buyer is about to see these
         if res.ok and d.get("tool") == "save_lead":
             out["lead_id"] = res.data.lead_id
         if res.ok and d.get("tool") in ("hold_visit", "reschedule_visit"):

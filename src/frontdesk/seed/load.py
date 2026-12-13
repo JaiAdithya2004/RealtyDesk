@@ -6,8 +6,9 @@ from sqlalchemy import Engine, delete, insert, select
 from sqlalchemy.orm import Session
 
 from frontdesk.db import models as m
+from frontdesk.passwords import hash_password
 from frontdesk.scoring import refresh_score
-from frontdesk.seed.data import Dataset, build_dataset
+from frontdesk.seed.data import DEV_PASSWORD, Dataset, build_dataset
 
 # Children first, so FK constraints never block the wipe.
 _WIPE_ORDER = [
@@ -35,7 +36,9 @@ def load(engine: Engine, ds: Dataset) -> dict[str, int]:
             s.execute(delete(model).where(model.tenant_id.in_(tenant_ids)))
 
         s.execute(insert(m.Tenant), ds.tenants)
-        s.execute(insert(m.StaffUser), ds.staff)
+        # One hash for all demo staff (hashing is slow on purpose, and the demo password is public).
+        demo = hash_password(DEV_PASSWORD)
+        s.execute(insert(m.StaffUser), [{**u, "password_hash": demo} for u in ds.staff])
         s.execute(
             insert(m.Project),
             [{k: v for k, v in p.items()} for p in ds.projects],

@@ -46,11 +46,11 @@ def tracer():
 def make_client(engine, seeded, llm, tracer):
     savers = []
 
-    def factory(**settings):
+    def factory(notifier=None, **settings):
         saver = make_checkpointer(get_settings().test_database_url, max_size=2)
         savers.append(saver)
         eng = Engine(Deps(lambda: Session(engine), llm, lambda: NOW, tracer=tracer), saver)
-        return TestClient(create_app(eng, Settings(_env_file=None, **settings)))
+        return TestClient(create_app(eng, Settings(_env_file=None, **settings), notifier=notifier))
 
     yield factory
     for s in savers:
@@ -268,7 +268,7 @@ def test_full_booking_approval_flow_over_http(client, llm, engine):
     slot_id = free_slot_id(engine)
     script_booking(llm, slot_id)
     c = new_conv()
-    r = say(client, c, "book the earliest visit, I'm Kiran 98765 43210").json()
+    r = say(client, c, "book the earliest visit, tomorrow, I'm Kiran 98765 43210").json()
     assert r["status"] == "awaiting_approval"
 
     pending = client.get("/v1/staff/approvals", headers=staff_h()).json()["approvals"]

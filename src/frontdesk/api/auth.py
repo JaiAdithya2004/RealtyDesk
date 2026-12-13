@@ -15,11 +15,12 @@ identity used for approvals always comes from the token, never from a request bo
 
 import hashlib
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from frontdesk.db.models import StaffUser, Tenant
+from frontdesk.db.models import StaffSession, StaffUser, Tenant
 
 
 class ApiError(Exception):
@@ -40,6 +41,7 @@ class StaffCtx:
     staff_id: str
     name: str
     token_hash: str
+    role: str = "staff"
 
 
 def sha256(value: str) -> str:
@@ -66,7 +68,16 @@ def authenticate_buyer(
     return BuyerCtx(t.tenant_id)
 
 
-def authenticate_staff(db: Session, authorization: str | None) -> StaffCtx:
+SESSION_PREFIX = "ss_"
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def authenticate_staff(
+    db: Session, authorization: str | None, now: datetime | None = None
+) -> StaffCtx:
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise ApiError(
@@ -76,9 +87,23 @@ def authenticate_staff(db: Session, authorization: str | None) -> StaffCtx:
             {"WWW-Authenticate": "Bearer"},
         )
     digest = sha256(token.strip())
-    u = db.scalars(select(StaffUser).where(StaffUser.token_hash == digest)).first()
+    if token.strip().startswith(SESSION_PREFIX):  # a browser session from email + password
+        u = db.scalars(
+            select(StaffUser)
+            .join(
+                StaffSession,
+                (StaffSession.tenant_id == StaffUser.tenant_id)
+                & (StaffSession.staff_id == StaffUser.staff_id),
+            )
+            .where(StaffSession.token_hash == digest, StaffSession.expires_at > (now or _now()))
+        ).first()
+    else:  # a long access token, for scripts and the command line
+        u = db.scalars(select(StaffUser).where(StaffUser.token_hash == digest)).first()
     if u is None or not u.active:
         raise ApiError(
-            401, "invalid_token", "Unknown or disabled token.", {"WWW-Authenticate": "Bearer"}
+            401,
+            "invalid_token",
+            "Unknown, expired or disabled login.",
+            {"WWW-Authenticate": "Bearer"},
         )
-    return StaffCtx(u.tenant_id, u.staff_id, u.name, digest)
+    return StaffCtx(u.tenant_id, u.staff_id, u.name, digest, u.role)

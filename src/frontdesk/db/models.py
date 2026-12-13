@@ -139,9 +139,9 @@ class BuyerSession(Base):
 
 
 class StaffUser(Base):
-    """Human staff who may see leads and approve visits. Authenticated by a bearer
-    token; only its sha256 is stored (tokens are long random strings, so a fast
-    hash is appropriate)."""
+    """Human staff who may see leads and approve visits. They sign in with email + password
+    (a short-lived session token) or, for scripts, a long random access token; only hashes
+    are stored. `role` admin may also invite and disable colleagues."""
 
     __tablename__ = "staff_users"
 
@@ -150,9 +150,57 @@ class StaffUser(Base):
     )
     staff_id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text)
-    token_hash: Mapped[str] = mapped_column(Text, unique=True)
+    token_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+    email: Mapped[str | None] = mapped_column(Text, unique=True)  # stored lower-case
+    password_hash: Mapped[str | None] = mapped_column(Text)  # NULL until an invite is accepted
+    role: Mapped[str] = mapped_column(Text, server_default="staff")
     active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+    __table_args__ = (CheckConstraint("role IN ('admin', 'staff')", name="role_valid"),)
+
+
+class StaffSession(Base):
+    """A signed-in browser. Only the sha256 of the token is stored."""
+
+    __tablename__ = "staff_sessions"
+
+    token_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    staff_id: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "staff_id"],
+            [f"{SCHEMA}.staff_users.tenant_id", f"{SCHEMA}.staff_users.staff_id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class StaffLink(Base):
+    """A single-use link sent by email: to accept an invite, or to reset a password."""
+
+    __tablename__ = "staff_links"
+
+    token_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(Text)
+    staff_id: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('invite', 'reset')", name="kind_valid"),
+        ForeignKeyConstraint(
+            ["tenant_id", "staff_id"],
+            [f"{SCHEMA}.staff_users.tenant_id", f"{SCHEMA}.staff_users.staff_id"],
+            ondelete="CASCADE",
+        ),
+    )
 
 
 class Project(Base):
