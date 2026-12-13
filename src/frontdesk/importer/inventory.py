@@ -19,9 +19,9 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.money import parse_amounts
 from frontdesk.db import models as m
 from frontdesk.db.enums import DataSource, UnitStatus
-from frontdesk.money import parse_amounts
 from frontdesk.schedule.slots import open_new_slots
 
 COLUMNS = [

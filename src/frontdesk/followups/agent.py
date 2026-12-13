@@ -20,6 +20,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.timeutil import IST
+from frontdesk.common.visibility import hide
 from frontdesk.config import Settings
 from frontdesk.db.models import FollowUp, Lead, Message, Project, Slot, Tenant, Visit
 from frontdesk.engine import guards, prompts, templates
@@ -27,11 +29,9 @@ from frontdesk.engine.graph import Deps, _slim
 from frontdesk.engine.llm import Msg
 from frontdesk.importer.inventory import top_up_visit_slots
 from frontdesk.scoring import band
-from frontdesk.timeutil import IST
 from frontdesk.tools import LLM_TOOL_SPECS, call_tool
 from frontdesk.tools.my_visits import ACCOUNT_KEY
 from frontdesk.tools.registry import ToolSpec
-from frontdesk.visibility import hide
 
 log = logging.getLogger("frontdesk.followups")
 

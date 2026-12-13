@@ -32,6 +32,8 @@ from langgraph.types import interrupt
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.timeutil import IST
+from frontdesk.common.visibility import hide
 from frontdesk.db.models import Lead, Project, Slot, Tenant, Visit
 from frontdesk.engine import guards, prompts, templates
 from frontdesk.engine.llm import LLM, LLMError, Msg
@@ -44,7 +46,6 @@ from frontdesk.importer.inventory import top_up_visit_slots
 from frontdesk.observability import NoopTracer, Tracer
 from frontdesk.recommend.events import record_tool_use
 from frontdesk.schedule.busy import refresh_before_booking
-from frontdesk.timeutil import IST
 from frontdesk.tools import (
     call_tool,
     confirm_visit,
@@ -54,7 +55,6 @@ from frontdesk.tools import (
 )
 from frontdesk.tools._common import failure
 from frontdesk.tools.my_visits import ACCOUNT_KEY, release_visit
-from frontdesk.visibility import hide
 
 MOVED_NOTE = "moved by buyer"
 AUTO_APPROVER = "auto"

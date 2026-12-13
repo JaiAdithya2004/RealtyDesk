@@ -13,7 +13,7 @@ are exempt from post checks.
 import re
 from dataclasses import dataclass, field
 
-from frontdesk.money import allowed_amounts, dumps, unsupported_amounts
+from frontdesk.common.money import allowed_amounts, dumps, unsupported_amounts
 
 # ------------------------------------------------------------------ language hint
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")

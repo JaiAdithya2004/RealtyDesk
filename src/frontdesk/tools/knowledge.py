@@ -15,9 +15,9 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.money import parse_amounts
 from frontdesk.db.models import KbDocument
 from frontdesk.engine import guards
-from frontdesk.money import parse_amounts
 from frontdesk.rag.retrieve import Reranker, search
 from frontdesk.rag.scope import off_topic_similarity
 from frontdesk.tools._common import ToolResult, failure, success, utc

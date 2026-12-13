@@ -93,7 +93,7 @@ class Tenant(Base):
     phone: Mapped[str | None] = mapped_column(Text)
     # Shown in the public directory, where buyers can start a chat by company id.
     listed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    # Details buyers are not shown (see frontdesk.visibility).
+    # Details buyers are not shown (see frontdesk.common.visibility).
     hidden_fields: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     # What the follow-up agent may do for this company: off, draft for staff, or send.
     followup_mode: Mapped[str] = mapped_column(Text, server_default=FollowUpMode.APPROVAL.value)

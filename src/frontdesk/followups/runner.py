@@ -20,6 +20,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from frontdesk.common.timeutil import IST
 from frontdesk.config import Settings
 from frontdesk.db.models import FollowUp, Handoff, Lead, Message, Slot, Tenant, Visit
 from frontdesk.engine import templates
@@ -27,9 +28,8 @@ from frontdesk.engine.graph import Deps
 from frontdesk.engine.llm import LLMError
 from frontdesk.engine.store import add_message
 from frontdesk.followups.agent import Outcome, decide
-from frontdesk.notify import Notifier
+from frontdesk.notifications.notify import Notifier
 from frontdesk.privacy.consent import followups_ok
-from frontdesk.timeutil import IST
 from frontdesk.tools.leads import NO_FOLLOWUPS
 
 log = logging.getLogger("frontdesk.followups")

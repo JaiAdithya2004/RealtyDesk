@@ -20,9 +20,9 @@ from sqlalchemy.orm import Session
 from frontdesk.config import Settings
 from frontdesk.db.models import Lead, Project, Slot, Tenant, Visit
 from frontdesk.engine import templates
-from frontdesk.notify import Notifier
+from frontdesk.notifications.notify import Notifier
 
-log = logging.getLogger("frontdesk.reminders")
+log = logging.getLogger("frontdesk.notifications.reminders")
 
 
 def send_due_reminders(

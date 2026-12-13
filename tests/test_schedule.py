@@ -8,6 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from frontdesk.api.app import create_app
+from frontdesk.common.timeutil import IST
 from frontdesk.config import Settings, get_settings
 from frontdesk.db import models as m
 from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
@@ -21,7 +22,6 @@ from frontdesk.schedule.busy import BusyError, clean_url, run_cycle, safe_get
 from frontdesk.schedule.config import Schedule, load
 from frontdesk.schedule.ics import VisitEvent, build_feed, parse_busy
 from frontdesk.schedule.slots import sync_tenant, wanted_starts
-from frontdesk.timeutil import IST
 from frontdesk.tools.visits import find_slots
 from tests.conftest import NOW
 from tests.test_api import OTHER, T, staff_h

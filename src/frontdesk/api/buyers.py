@@ -24,8 +24,8 @@ from sqlalchemy.orm import Session
 
 from frontdesk.api import google
 from frontdesk.api.auth import ApiError, sha256
+from frontdesk.common.passwords import DUMMY_HASH, check_password, hash_password
 from frontdesk.db.models import Buyer, BuyerSession, Message, Tenant
-from frontdesk.passwords import DUMMY_HASH, check_password, hash_password
 from frontdesk.privacy import consent
 from frontdesk.tools.leads import normalise_indian_phone
 

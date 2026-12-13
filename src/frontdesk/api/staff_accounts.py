@@ -28,8 +28,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from frontdesk.api.auth import SESSION_PREFIX, ApiError, StaffCtx, sha256
+from frontdesk.common.passwords import DUMMY_HASH, check_password, hash_password
 from frontdesk.db.models import StaffLink, StaffSession, StaffUser, Tenant
-from frontdesk.passwords import DUMMY_HASH, check_password, hash_password
 from frontdesk.tenants import create_tenant
 
 SESSION_HOURS = 12

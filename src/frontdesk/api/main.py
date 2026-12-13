@@ -9,13 +9,13 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 
 from frontdesk.api.app import create_app
+from frontdesk.common.logs import setup_logging
 from frontdesk.config import get_settings
 from frontdesk.db.session import make_engine
 from frontdesk.engine.anthropic_llm import make_llm
 from frontdesk.engine.checkpointer import make_checkpointer
 from frontdesk.engine.graph import Deps
 from frontdesk.engine.service import Engine
-from frontdesk.logs import setup_logging
 from frontdesk.observability import TracedLLM, make_tracer
 from frontdesk.rag.embeddings import get_embedder
 from frontdesk.rag.rerank import FastEmbedReranker

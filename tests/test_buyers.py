@@ -7,9 +7,9 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from frontdesk.common.visibility import hide
 from frontdesk.db import models as m
 from frontdesk.engine.schemas import Critique, ToolDecision, Understanding
-from frontdesk.visibility import hide
 from tests.test_api import T, client, llm, make_client, new_conv, say, tracer  # noqa: F401
 from tests.test_engine import script_simple
 

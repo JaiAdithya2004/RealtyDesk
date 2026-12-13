@@ -1,6 +1,6 @@
 import pytest
 
-from frontdesk.money import allowed_amounts, format_inr, parse_amounts, unsupported_amounts
+from frontdesk.common.money import allowed_amounts, format_inr, parse_amounts, unsupported_amounts
 
 
 def values(text):

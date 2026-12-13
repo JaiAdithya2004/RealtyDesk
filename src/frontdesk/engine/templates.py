@@ -6,8 +6,8 @@ The wording lives in ``frontdesk/prompts/replies.json``; edit it there.
 import json
 from datetime import datetime
 
+from frontdesk.common.timeutil import IST
 from frontdesk.prompt_files import read
-from frontdesk.timeutil import IST
 
 
 def _lang(lang: str | None) -> str:

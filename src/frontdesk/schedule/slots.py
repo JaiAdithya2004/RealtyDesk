@@ -17,10 +17,10 @@ from datetime import datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.timeutil import IST
 from frontdesk.db import models as m
 from frontdesk.db.enums import SlotStatus
 from frontdesk.schedule.config import Schedule, load
-from frontdesk.timeutil import IST
 
 Interval = tuple[datetime, datetime]
 

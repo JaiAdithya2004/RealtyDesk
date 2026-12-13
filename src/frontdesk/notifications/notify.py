@@ -22,7 +22,7 @@ from frontdesk.db.models import Handoff, Lead, Project, Slot, Tenant, Visit
 from frontdesk.engine import templates
 from frontdesk.tools.my_visits import owned_by
 
-log = logging.getLogger("frontdesk.notify")
+log = logging.getLogger("frontdesk.notifications.notify")
 COMPOSIO_URL = "https://backend.composio.dev/api/v3.1/tools/execute/GMAIL_SEND_EMAIL"
 
 

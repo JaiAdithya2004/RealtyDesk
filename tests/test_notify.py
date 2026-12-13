@@ -13,7 +13,12 @@ from frontdesk.engine.graph import Deps
 from frontdesk.engine.llm import FakeLLM
 from frontdesk.engine.schemas import Understanding
 from frontdesk.engine.service import Engine
-from frontdesk.notify import COMPOSIO_URL, ComposioNotifier, NoopNotifier, get_notifier
+from frontdesk.notifications.notify import (
+    COMPOSIO_URL,
+    ComposioNotifier,
+    NoopNotifier,
+    get_notifier,
+)
 from tests.conftest import NOW
 from tests.test_api import BUYER, new_conv, say
 from tests.test_engine import free_slot_id, script_booking, script_simple
@@ -53,7 +58,7 @@ def test_sends_the_documented_request():
     ],
 )
 def test_a_failed_send_returns_false_and_logs_no_address(response, caplog):
-    with caplog.at_level(logging.WARNING, logger="frontdesk.notify"):
+    with caplog.at_level(logging.WARNING, logger="frontdesk.notifications.notify"):
         assert composio(lambda _: response).send("desk@x.test", "s", "b") is False
     assert "email not sent" in caplog.text
     assert "desk@x.test" not in caplog.text and "test-key" not in caplog.text

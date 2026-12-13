@@ -3,8 +3,8 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
+from frontdesk.common.money import format_inr
 from frontdesk.db.models import Handoff, Lead, Slot, Unit, Visit
-from frontdesk.money import format_inr
 from frontdesk.tools import (
     LLM_TOOLS,
     confirm_visit,

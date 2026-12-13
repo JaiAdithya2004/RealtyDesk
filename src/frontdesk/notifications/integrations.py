@@ -20,11 +20,11 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.timeutil import IST
 from frontdesk.config import Settings
 from frontdesk.db.models import Lead, Project, Slot, Tenant, TenantConnection, Visit
-from frontdesk.timeutil import IST
 
-log = logging.getLogger("frontdesk.integrations")
+log = logging.getLogger("frontdesk.notifications.integrations")
 
 API = "https://backend.composio.dev/api/v3.1"
 KINDS = ("gmail", "calendar")

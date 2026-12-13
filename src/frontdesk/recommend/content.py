@@ -10,7 +10,7 @@ renormalised, so a missing field never penalises a unit.
 from dataclasses import dataclass, field, fields
 from datetime import date
 
-from frontdesk.money import format_inr
+from frontdesk.common.money import format_inr
 
 WEIGHTS = {"budget": 0.40, "bhk": 0.25, "locality": 0.20, "area": 0.10, "possession": 0.05}
 OVER_BUDGET_LIMIT = 0.25  # a unit >25% above the stated max is not a fit at all

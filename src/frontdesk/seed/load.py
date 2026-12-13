@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 from sqlalchemy import Engine, delete, insert, select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.passwords import hash_password
 from frontdesk.db import models as m
-from frontdesk.passwords import hash_password
 from frontdesk.scoring import refresh_score
 from frontdesk.seed.data import DEV_PASSWORD, Dataset, build_dataset
 

@@ -33,7 +33,6 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from frontdesk import integrations as ig
 from frontdesk.api.auth import (
     ApiError,
     BuyerCtx,
@@ -69,11 +68,12 @@ from frontdesk.db.models import (
 from frontdesk.engine.brief import build_brief, latest_brief
 from frontdesk.engine.service import Engine
 from frontdesk.followups.runner import run_cycle
-from frontdesk.notify import Notifier, get_notifier, messages_for, waiting_on_staff
+from frontdesk.notifications import integrations as ig
+from frontdesk.notifications.notify import Notifier, get_notifier, messages_for, waiting_on_staff
+from frontdesk.notifications.reminders import send_due_reminders
 from frontdesk.observability import NoopTracer
 from frontdesk.outcomes.watcher import run_cycle as outcome_cycle
 from frontdesk.privacy.erase import run_due as erase_due
-from frontdesk.reminders import send_due_reminders
 from frontdesk.schedule.busy import run_cycle as calendar_cycle
 from frontdesk.scoring import band
 

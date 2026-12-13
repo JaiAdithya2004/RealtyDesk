@@ -11,9 +11,9 @@ from datetime import datetime
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from frontdesk.common.timeutil import IST
 from frontdesk.config import get_settings
 from frontdesk.privacy.erase import request_chat
-from frontdesk.timeutil import IST
 from frontdesk.tools._common import success, utc
 
 

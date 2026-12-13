@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from frontdesk.logs import JsonFormatter
+from frontdesk.common.logs import JsonFormatter
 from tests.test_api import BUYER, client, llm, make_client, new_conv, tracer  # noqa: F401
 
 

@@ -15,7 +15,7 @@ from frontdesk.api.auth import ApiError, StaffCtx
 from frontdesk.config import Settings
 from frontdesk.db.models import FollowUp, Lead
 from frontdesk.followups.runner import FollowupError, approve, settle_decision
-from frontdesk.notify import Notifier
+from frontdesk.notifications.notify import Notifier
 from frontdesk.scoring import band
 
 

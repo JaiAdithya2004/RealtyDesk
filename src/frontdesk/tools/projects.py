@@ -4,9 +4,9 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.money import format_inr
 from frontdesk.db.enums import UnitStatus
 from frontdesk.db.models import Project, Unit
-from frontdesk.money import format_inr
 from frontdesk.tools._common import ToolResult, failure, is_stale, staleness_hours, success, utc
 
 

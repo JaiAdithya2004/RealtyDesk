@@ -17,9 +17,9 @@ from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from frontdesk.common.timeutil import IST
 from frontdesk.db.enums import LeadStatus, SlotStatus, UnitStatus, VisitStatus
 from frontdesk.db.models import Lead, Project, Slot, Unit, Visit
-from frontdesk.timeutil import IST
 from frontdesk.tools._common import failure, is_stale, staleness_hours, success, utc
 
 HOLD_TTL_MINUTES = 15

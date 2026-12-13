@@ -9,9 +9,9 @@ import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from frontdesk import integrations as ig
 from frontdesk.db import models as m
-from frontdesk.notify import ComposioNotifier
+from frontdesk.notifications import integrations as ig
+from frontdesk.notifications.notify import ComposioNotifier
 from tests import test_api
 from tests.conftest import NOW
 from tests.test_api import OTHER, T, staff_h

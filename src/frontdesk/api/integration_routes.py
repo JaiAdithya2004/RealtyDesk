@@ -11,9 +11,9 @@ kind is "gmail" or "calendar". Connecting and disconnecting are for administrato
 from fastapi import Depends, FastAPI
 from sqlalchemy.orm import Session
 
-from frontdesk import integrations as ig
 from frontdesk.api.auth import ApiError, StaffCtx
 from frontdesk.config import Settings
+from frontdesk.notifications import integrations as ig
 
 LABELS = {"gmail": "Gmail", "calendar": "Google Calendar"}
 

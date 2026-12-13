@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from frontdesk.api.app import create_app
+from frontdesk.common.timeutil import IST
 from frontdesk.config import Settings, get_settings
 from frontdesk.db import models as m
 from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
@@ -16,7 +17,6 @@ from frontdesk.engine.llm import FakeLLM
 from frontdesk.engine.memory import recall
 from frontdesk.engine.schemas import Critique, Slots, ToolDecision, Understanding
 from frontdesk.engine.service import Engine
-from frontdesk.timeutil import IST
 from tests.conftest import NOW
 from tests.test_api import new_conv
 from tests.test_engine import T, free_slot_id

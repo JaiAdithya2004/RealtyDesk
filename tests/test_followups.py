@@ -15,7 +15,7 @@ from frontdesk.engine.llm import FakeLLM, LLMError
 from frontdesk.engine.service import Engine
 from frontdesk.followups.agent import FollowupStep, decide, tool_lines
 from frontdesk.followups.runner import FollowupError, approve, run_cycle, settle_decision
-from frontdesk.notify import NoopNotifier
+from frontdesk.notifications.notify import NoopNotifier
 from frontdesk.observability import RecordingTracer
 from frontdesk.tools import call_tool
 from tests.conftest import NOW

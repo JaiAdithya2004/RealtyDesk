@@ -9,8 +9,8 @@ No contacts, leads or individual units.
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.visibility import HIDEABLE
 from frontdesk.db.models import Project, Tenant, Unit
-from frontdesk.visibility import HIDEABLE
 
 
 def list_companies(db: Session, *, full: bool = False) -> list[dict]:

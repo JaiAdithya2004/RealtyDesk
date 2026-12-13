@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from frontdesk.timeutil import IST
+from frontdesk.common.timeutil import IST
 
 # Names Outlook uses that zoneinfo does not know.
 WINDOWS_ZONES = {

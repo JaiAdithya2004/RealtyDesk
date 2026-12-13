@@ -170,7 +170,7 @@ def test_follow_ups_need_their_own_yes_and_stop_when_deletion_is_requested(db):
 def test_a_drafted_follow_up_is_not_sent_if_the_buyer_then_asked_for_deletion(db):
     from frontdesk.engine.graph import Deps
     from frontdesk.engine.llm import FakeLLM
-    from frontdesk.notify import NoopNotifier
+    from frontdesk.notifications.notify import NoopNotifier
 
     lead, _ = make_chat(db)
     request_chat(db, T, lead.thread_id, "buyer", NOW, CFG)

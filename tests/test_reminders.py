@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from frontdesk.config import Settings
 from frontdesk.db import models as m
-from frontdesk.notify import NoopNotifier
-from frontdesk.reminders import send_due_reminders
+from frontdesk.notifications.notify import NoopNotifier
+from frontdesk.notifications.reminders import send_due_reminders
 from tests.conftest import NOW
 from tests.test_api import T
 

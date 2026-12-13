@@ -16,7 +16,7 @@ import random
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from frontdesk.timeutil import IST  # noqa: E402
+from frontdesk.common.timeutil import IST  # noqa: E402
 
 SEED = 42
 

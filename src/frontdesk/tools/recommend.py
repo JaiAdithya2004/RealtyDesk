@@ -4,10 +4,10 @@ from pydantic import BaseModel
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
+from frontdesk.common.money import format_inr
 from frontdesk.config import get_settings
 from frontdesk.db.enums import UnitStatus
 from frontdesk.db.models import Project, Unit
-from frontdesk.money import format_inr
 from frontdesk.recommend.content import Item, Prefs, rank
 from frontdesk.recommend.events import similar_scores
 from frontdesk.recommend.model import saved_ranker
