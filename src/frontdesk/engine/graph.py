@@ -43,6 +43,7 @@ from frontdesk.engine.store import add_message, record_guard_event
 from frontdesk.importer.inventory import top_up_visit_slots
 from frontdesk.observability import NoopTracer, Tracer
 from frontdesk.recommend.events import record_tool_use
+from frontdesk.schedule.busy import refresh_before_booking
 from frontdesk.timeutil import IST
 from frontdesk.tools import (
     call_tool,
@@ -224,6 +225,23 @@ def _account(state: AgentState) -> str | None:
     return (state.get("contact") or {}).get("email")
 
 
+def _slots_hint(state: AgentState) -> str | None:
+    """A nudge, not a command: once the buyer has named a project and no visit
+    times have been looked up yet, remind the model it can offer some now."""
+    if not (state.get("slots") or {}).get("project_name"):
+        return None
+    if state.get("offered_slots") or state.get("visit_id") or state.get("approval"):
+        return None
+    if any(r.get("tool") == "find_slots" for r in state.get("tool_results", [])):
+        return None
+    if state.get("intent") in ("handoff_request", "smalltalk"):
+        return None
+    return (
+        "The buyer has named a project but you have not looked up visit times yet. "
+        "If it fits what they just said, call find_slots and offer a few times."
+    )
+
+
 def _context(state: AgentState, **extra) -> Msg:
     """What the model is shown besides the chat history. Tool results are
     included verbatim; the model may not state numbers that are not in here."""
@@ -385,11 +403,15 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
                 "guard_flags": flags,
             }
         now = deps.clock().astimezone(IST).strftime("%A %d %B %Y, %H:%M IST")
+        extra = {"now": now}
+        hint = _slots_hint(state)
+        if hint:
+            extra["hint"] = hint
         try:
             d = deps.llm.structured(
                 ToolDecision,
                 prompts.decide(),
-                [*_history(state, deps.history_messages), _context(state, now=now)],
+                [*_history(state, deps.history_messages), _context(state, **extra)],
             )
         except LLMError:
             flags = state.get("guard_flags", []) + ["llm_error:tool_think"]
@@ -405,6 +427,8 @@ def build_graph(deps: Deps, checkpointer: BaseCheckpointSaver):
         with s, tx:
             if d.get("tool") == "find_slots":
                 top_up_visit_slots(s, state["tenant_id"], deps.clock())
+            if d.get("tool") in ("find_slots", "hold_visit", "reschedule_visit"):
+                refresh_before_booking(s, state["tenant_id"], deps.clock())
             chosen = _slot_not_chosen(state, d, s)
             res, dropped = chosen or call_tool(
                 d.get("tool") or "",

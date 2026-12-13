@@ -514,18 +514,43 @@ def test_an_unreadable_calendar_is_not_saved_and_says_why(client, monkeypatch):
 
 
 @pytest.mark.db
-def test_the_timer_keeps_going_when_one_calendar_breaks(engine, seeded, monkeypatch):
+def test_the_timer_does_not_read_calendars(engine, seeded, monkeypatch):
     with Session(engine) as s, s.begin():
-        s.get(m.Tenant, T).calendar_busy_url = "https://cal.example.com/bad"
+        s.get(m.Tenant, T).calendar_busy_url = "https://cal.example.com/x"
 
     def boom(url):
-        raise BusyError("down")
+        raise AssertionError("the timer must not fetch a calendar")
 
     monkeypatch.setattr(busy_mod, "safe_get", boom)
     try:
         assert run_cycle(lambda: Session(engine), NOW) == 2  # both companies handled
-        with Session(engine) as s:
+    finally:
+        with Session(engine) as s, s.begin():
+            t = s.get(m.Tenant, T)
+            t.calendar_busy_url = t.calendar_busy_error = t.calendar_busy_checked_at = None
+
+
+@pytest.mark.db
+def test_the_calendar_is_read_when_booking_and_a_bad_one_does_not_block(
+    engine, seeded, monkeypatch
+):
+    calls = []
+
+    def fake(url):
+        calls.append(url)
+        raise BusyError("down")
+
+    monkeypatch.setattr(busy_mod, "safe_get", fake)
+    with Session(engine) as s, s.begin():
+        s.get(m.Tenant, T).calendar_busy_url = "https://cal.example.com/x"
+    try:
+        with Session(engine) as s, s.begin():
+            busy_mod.refresh_before_booking(s, T, NOW)  # reads, fails, does not raise
+        assert len(calls) == 1
+        with Session(engine) as s, s.begin():
             assert s.get(m.Tenant, T).calendar_busy_error == "down"
+            busy_mod.refresh_before_booking(s, T, NOW)  # read a moment ago: skipped
+        assert len(calls) == 1
     finally:
         with Session(engine) as s, s.begin():
             t = s.get(m.Tenant, T)

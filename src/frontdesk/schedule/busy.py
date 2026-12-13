@@ -1,8 +1,9 @@
 """Keep visits away from times the company is busy elsewhere.
 
 The company pastes the private address of its own calendar (Google: "Secret address in
-iCal format"; Outlook: a published calendar link). We read it on a timer, keep only the
-busy TIMES (never titles or attendees), and close any free visit slot that overlaps.
+iCal format"; Outlook: a published calendar link). We read it when a buyer is looking at or
+taking a visit time (not on a timer), keep only the busy TIMES (never titles or attendees),
+and close any free visit slot that overlaps.
 
 That address is a secret and staff typed it, so fetching it is guarded: public https
 only, every redirect re-checked, small size, short time. It is never logged in full.
@@ -116,9 +117,34 @@ def refresh_busy(
     }
 
 
-def run_cycle(factory: Callable[[], Session], now: datetime, fetch: Fetcher | None = None) -> int:
-    """One pass over every company: read their calendar if connected, and keep the window of
-    visit times moving forward. A bad calendar for one company never stops the others."""
+BOOKING_MAX_AGE = timedelta(seconds=60)
+
+
+def refresh_before_booking(
+    db: Session,
+    tenant_id: str,
+    now: datetime,
+    fetch: Fetcher | None = None,
+    max_age: timedelta = BOOKING_MAX_AGE,
+) -> None:
+    """Read the company's calendar only when a buyer is about to see or take a visit time
+    (not on a timer). Skipped if it was read in the last minute. A calendar that cannot be
+    read keeps the last known busy times and records the problem; it never blocks booking."""
+    t = db.get(m.Tenant, tenant_id)
+    if t is None or not t.calendar_busy_url:
+        return
+    if t.calendar_busy_checked_at and now - t.calendar_busy_checked_at < max_age:
+        return
+    try:
+        refresh_busy(db, t, now, fetch)
+    except BusyError:
+        log.warning("calendar not read", extra={"tenant": tenant_id})
+
+
+def run_cycle(factory: Callable[[], Session], now: datetime) -> int:
+    """One pass over every company: keep its window of visit times moving forward. This does
+    not read anyone's calendar; that happens when a buyer is booking. A failure for one
+    company never stops the others."""
     from sqlalchemy import select
 
     with factory() as s:
@@ -127,17 +153,9 @@ def run_cycle(factory: Callable[[], Session], now: datetime, fetch: Fetcher | No
     for tid in ids:
         try:
             with factory() as s, s.begin():
-                t = s.get(m.Tenant, tid)
-                if t is None:
+                if s.get(m.Tenant, tid) is None:
                     continue
-                if t.calendar_busy_url:
-                    try:
-                        refresh_busy(s, t, now, fetch)
-                    except BusyError:
-                        log.warning("calendar not read", extra={"tenant": tid})
-                        sync_tenant(s, tid, now, reconcile=True)  # still roll the window forward
-                else:
-                    sync_tenant(s, tid, now, reconcile=True)
+                sync_tenant(s, tid, now, reconcile=True)
                 done += 1
         except Exception:
             log.exception("calendar cycle failed", extra={"tenant": tid})

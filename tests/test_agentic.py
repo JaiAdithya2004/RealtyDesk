@@ -367,3 +367,15 @@ def test_clock_times_are_read_in_english_and_hinglish():
     assert _clock_times("kal 2 baje") == {(2, 0), (14, 0)}
     assert _clock_times("16:30") == {(16, 30)}
     assert _clock_times("A-2103, floor 21, 600 sq ft, 62 lakh") == set()
+
+
+def test_slots_hint_only_when_project_known_and_no_slots_yet():
+    from frontdesk.engine.graph import _slots_hint
+
+    assert _slots_hint({"slots": {}}) is None
+    base = {"slots": {"project_name": "Kestrel Heights"}, "intent": "unit_question"}
+    assert "find_slots" in _slots_hint(base)
+    assert _slots_hint({**base, "offered_slots": ["s1"]}) is None
+    assert _slots_hint({**base, "visit_id": "v1"}) is None
+    assert _slots_hint({**base, "tool_results": [{"tool": "find_slots"}]}) is None
+    assert _slots_hint({**base, "intent": "handoff_request"}) is None
