@@ -1,5 +1,7 @@
 """Company staff accounts: sign in with email + password, invitations and password resets.
 
+    GET  /v1/companies/config                          -> whether sign-up is open
+    POST /v1/companies/signup company, name, email, password -> session token (a new company)
     POST /v1/staff/login      email, password          -> session token
     POST /v1/staff/logout
     POST /v1/staff/accept     link token, password     -> session token   (invitation)
@@ -11,7 +13,8 @@
 
 The session token goes in the same `Authorization: Bearer` header as the older access token.
 Only hashes are stored. Links are single use and expire (invitation 7 days, reset 2 hours).
-There is no way to create a company here: the platform owner does that (see frontdesk.tenants).
+Companies are created by the platform owner (see frontdesk.tenants) or, when COMPANY_SIGNUP is on
+(the default only in dev), by the person who signs up on the staff page and becomes its admin.
 """
 
 import re
@@ -27,6 +30,7 @@ from sqlalchemy.orm import Session
 from frontdesk.api.auth import SESSION_PREFIX, ApiError, StaffCtx, sha256
 from frontdesk.db.models import StaffLink, StaffSession, StaffUser, Tenant
 from frontdesk.passwords import DUMMY_HASH, check_password, hash_password
+from frontdesk.tenants import create_tenant
 
 SESSION_HOURS = 12
 INVITE_DAYS = 7
@@ -43,6 +47,13 @@ class LoginIn(BaseModel):
 
 class ForgotIn(BaseModel):
     email: str = Field(max_length=254, pattern=_EMAIL)
+
+
+class SignupIn(BaseModel):
+    company: str = Field(min_length=2, max_length=80)
+    name: str = Field(min_length=1, max_length=80)
+    email: str = Field(max_length=254, pattern=_EMAIL)
+    password: str = Field(min_length=MIN_PASSWORD, max_length=128)
 
 
 class LinkIn(BaseModel):
@@ -149,6 +160,49 @@ def register_staff_account_routes(
         if ctx.role != "admin":
             raise ApiError(403, "admin_only", "Only a company administrator can do this.")
         return ctx
+
+    # ------------------------------------------------------------ company sign-up
+    signup_open = cfg.company_signup if cfg.company_signup is not None else cfg.environment == "dev"
+
+    @app.get("/v1/companies/config")
+    def company_config():
+        return {"signup": bool(signup_open)}
+
+    @app.post("/v1/companies/signup")
+    def company_signup(body: SignupIn, request: Request, s: Session = Depends(db)):
+        if not signup_open:
+            raise ApiError(
+                403, "signup_closed", "Company sign-up is closed. Ask for an invitation."
+            )
+        throttle(f"csignup:{client_ip(request)}", 5)
+        email = body.email.lower()
+        if s.scalars(select(StaffUser).where(StaffUser.email == email)).first() is not None:
+            raise ApiError(
+                409, "email_taken", "That email already has a company login. Sign in instead."
+            )
+        base = re.sub(r"[^a-z0-9]+", "_", body.company.lower()).strip("_")[:30] or "company"
+        if not base[0].isalpha():
+            base = "co_" + base
+        tenant_id = base if len(base) >= 3 else base + "_co"
+        while s.get(Tenant, tenant_id) is not None:
+            tenant_id = f"{base[:30]}_{secrets.token_hex(2)}"
+        origin = "/".join(cfg.dashboard_url.rstrip("/").split("/")[:3])
+        try:
+            create_tenant(s, tenant_id, body.company.strip(), origins=[origin], contact=email)
+            u = StaffUser(
+                tenant_id=tenant_id,
+                staff_id=staff_id_for(s, tenant_id, body.name),
+                name=body.name.strip(),
+                email=email,
+                role="admin",
+                password_hash=hash_password(body.password),
+            )
+            s.add(u)
+            s.flush()
+            return session_out(s, u)
+        except IntegrityError:
+            s.rollback()
+            raise ApiError(409, "email_taken", "That email already has a company login.") from None
 
     # ------------------------------------------------------------- sign in / out
     @app.post("/v1/staff/login")

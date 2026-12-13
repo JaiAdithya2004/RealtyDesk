@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import Building from "../../components/Building";
 import { Logo } from "../../components/Site";
@@ -39,6 +39,13 @@ export function Login({ onDone }: { onDone: (s: StaffSession) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [signup, setSignup] = useState(false);
+  useEffect(() => {
+    staffApi("")
+      .get<{ signup: boolean }>("/v1/companies/config")
+      .then((r) => setSignup(r.signup))
+      .catch(() => setSignup(false));
+  }, []);
 
   async function run(job: () => Promise<void>) {
     setBusy(true);
@@ -123,6 +130,14 @@ export function Login({ onDone }: { onDone: (s: StaffSession) => void }) {
             Use an access token instead
           </button>
         )}
+        {signup && (
+          <p className="mt-2">
+            New company?{" "}
+            <Link to="/staff/signup" className="font-semibold underline hover:text-ink">
+              Create your company
+            </Link>
+          </p>
+        )}
       </div>
     </AuthFrame>
   );
@@ -172,6 +187,60 @@ export function ChoosePassword({ kind }: { kind: "accept" | "reset" }) {
       <p className="mt-4 text-center text-sm text-muted">
         <Link to="/staff" className="underline hover:text-ink">
           Back to sign in
+        </Link>
+      </p>
+    </AuthFrame>
+  );
+}
+
+/** A new company signs itself up and becomes its administrator. */
+export function CompanySignup() {
+  const navigate = useNavigate();
+  const [f, setF] = useState({ company: "", name: "", email: "", password: "" });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const s = await staffApi("").post<StaffSession>("/v1/companies/signup", f);
+      sessionStorage.setItem("staff", JSON.stringify(s));
+      navigate("/staff", { replace: true });
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthFrame>
+      <h1 className="text-2xl font-bold">Create your company</h1>
+      <p className="mt-1 text-sm text-slate-500">You become its administrator and can invite your team afterwards.</p>
+      <form className="mt-4 space-y-3" onSubmit={submit}>
+        <Field label="Company name">
+          <input required minLength={2} maxLength={80} value={f.company} onChange={set("company")} className={inputClass} />
+        </Field>
+        <Field label="Your name">
+          <input required maxLength={80} autoComplete="name" value={f.name} onChange={set("name")} className={inputClass} />
+        </Field>
+        <Field label="Work email" hint="Alerts about visits and handoffs go here until you change it on the Company page.">
+          <input type="email" required autoComplete="username" value={f.email} onChange={set("email")} className={inputClass} />
+        </Field>
+        <Field label="Password" hint="At least 10 characters.">
+          <input type="password" required minLength={10} maxLength={128} autoComplete="new-password" value={f.password} onChange={set("password")} className={inputClass} />
+        </Field>
+        {error && <Alert>{error}</Alert>}
+        <Button className="w-full" disabled={busy || f.password.length < 10}>
+          {busy ? "Please wait…" : "Create company"}
+        </Button>
+      </form>
+      <p className="mt-4 text-center text-sm text-muted">
+        Already have a login?{" "}
+        <Link to="/staff" className="underline hover:text-ink">
+          Sign in
         </Link>
       </p>
     </AuthFrame>

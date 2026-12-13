@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     composio_connected_account_id: str = ""
     # Lets each company connect its own Gmail / Google Calendar (the ids of two "auth configs"
     # made in the Composio dashboard). Empty -> that connect button is hidden.
+    # Anyone can create a company from the staff sign-in page. None = on in dev, off elsewhere.
+    company_signup: bool | None = None
     composio_gmail_auth_config_id: str = ""
     composio_calendar_auth_config_id: str = ""
     dashboard_url: str = "http://localhost:3000"  # linked from notification emails

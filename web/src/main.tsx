@@ -19,7 +19,7 @@ import Listings from "./pages/staff/Listings";
 import Overview from "./pages/staff/Overview";
 import PrivacyRequests from "./pages/staff/Privacy";
 import StaffShell from "./pages/staff/Shell";
-import { ChoosePassword } from "./pages/staff/StaffAuth";
+import { ChoosePassword, CompanySignup } from "./pages/staff/StaffAuth";
 import Team from "./pages/staff/Team";
 import Visits from "./pages/staff/Visits";
 import SignIn from "./pages/SignIn";
@@ -36,6 +36,7 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/c/:companyId" element={<Chat />} />
         <Route path="/chat/:siteKey" element={<Chat />} />
         <Route path="/staff/accept" element={<ChoosePassword kind="accept" />} />
+        <Route path="/staff/signup" element={<CompanySignup />} />
         <Route path="/staff/reset" element={<ChoosePassword kind="reset" />} />
         <Route path="/staff" element={<StaffShell />}>
           <Route index element={<Overview />} />

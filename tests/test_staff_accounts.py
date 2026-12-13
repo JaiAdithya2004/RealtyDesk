@@ -7,7 +7,15 @@ from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
 from frontdesk.db import models as m
-from tests.test_api import NOW, T, client, llm, make_client, tracer  # noqa: F401
+from tests import test_api
+from tests.test_api import NOW, T
+
+client, llm, make_client, tracer = (  # the API fixtures, reused here
+    test_api.client,
+    test_api.llm,
+    test_api.make_client,
+    test_api.tracer,
+)
 
 pytestmark = pytest.mark.db
 PASSWORD = "dev-password-123"
@@ -334,3 +342,70 @@ def test_the_command_line_can_invite_a_first_administrator(engine, make_client, 
     finally:
         with Session(engine) as s, s.begin():
             s.execute(delete(m.StaffUser).where(m.StaffUser.staff_id == staff_id))
+
+
+# ------------------------------------------------------------------ company sign-up
+@pytest.fixture
+def signed_up(engine, seeded):
+    """Companies made by sign-up are removed again so other tests see only the seeded ones."""
+    yield
+    from frontdesk.tenants import Tenant  # noqa: F401
+
+    with Session(engine) as s, s.begin():
+        keep = (T, "kestrel_homes")
+        for table in (m.StaffSession, m.StaffLink, m.StaffUser):
+            s.execute(delete(table).where(table.tenant_id.not_in(keep)))
+        s.execute(delete(m.Tenant).where(m.Tenant.tenant_id.not_in(keep)))
+
+
+SIGNUP = {
+    "company": "Blue Sky Homes",
+    "name": "Meera Iyer",
+    "email": "meera@bluesky.test",
+    "password": "a-long-password",
+}
+
+
+def test_a_new_company_can_sign_itself_up_and_becomes_its_admin(signed_up, client):
+    assert client.get("/v1/companies/config").json() == {"signup": True}
+    r = client.post("/v1/companies/signup", json=SIGNUP)
+    assert r.status_code == 200
+    me = r.json()["me"]
+    assert me["role"] == "admin" and me["tenant_id"].startswith("blue_sky_homes")
+    h = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert client.get("/v1/staff/team", headers=h).json()["members"][0]["email"] == SIGNUP["email"]
+    login = client.post(
+        "/v1/staff/login", json={"email": SIGNUP["email"], "password": SIGNUP["password"]}
+    )
+    assert login.status_code == 200 and login.json()["me"]["tenant_id"] == me["tenant_id"]
+
+
+def test_signup_refuses_a_taken_email_and_a_short_password(signed_up, client):
+    assert (
+        client.post(
+            "/v1/companies/signup", json={**SIGNUP, "email": "dup@bluesky.test"}
+        ).status_code
+        == 200
+    )
+    again = client.post("/v1/companies/signup", json={**SIGNUP, "email": "DUP@bluesky.test"})
+    assert again.status_code == 409 and again.json()["error"]["code"] == "email_taken"
+    assert (
+        client.post("/v1/companies/signup", json={**SIGNUP, "password": "short"}).status_code == 422
+    )
+
+
+def test_two_companies_with_the_same_name_get_different_ids(signed_up, client):
+    a = client.post(
+        "/v1/companies/signup", json={**SIGNUP, "email": "a1@twin.test", "company": "Twin Co"}
+    )
+    b = client.post(
+        "/v1/companies/signup", json={**SIGNUP, "email": "b1@twin.test", "company": "Twin Co"}
+    )
+    assert a.json()["me"]["tenant_id"] != b.json()["me"]["tenant_id"]
+
+
+def test_signup_can_be_switched_off(signed_up, make_client):
+    c = make_client(company_signup=False)
+    assert c.get("/v1/companies/config").json() == {"signup": False}
+    r = c.post("/v1/companies/signup", json=SIGNUP)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "signup_closed"
