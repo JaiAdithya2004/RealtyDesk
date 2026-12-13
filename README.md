@@ -41,16 +41,18 @@ Diagrams and design decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Evaluation
 
-| Component | Dataset | Result |
-|---|---|---|
-| Rule-based guards | 63 labelled cases (40 English, 21 Hinglish, 2 Devanagari) | 41 of 41 risky inputs caught; 0 of 22 benign messages blocked |
-| Retrieval | 104 chunks, 52 queries (38 in scope, 14 out of scope), k = 4 | keyword only: Recall 0.83, MRR 0.75, nDCG 0.74. Hybrid (RRF): 0.91 / 0.87 / 0.84. Hybrid + rerank: **0.95 / 0.99 / 0.94** |
-| Out-of-scope handling | the 52 queries above | 14 of 14 out-of-scope refused; 2 of 38 in-scope wrongly refused |
-| Recommender | 397 simulated buyers, 420 units, held-out relevant items | NDCG@5: hybrid **0.61**, collaborative filtering 0.52, content 0.42, random 0.02, popularity 0.01. Learned ranker vs formula for returning buyers: 0.62 vs 0.38 |
-| Live conversations | 3 booking dialogues, Claude Haiku 5.5 | 0 handoffs, 0 premature bookings; 4 to 20 s per reply; about 0.1 to 0.25 cent per message |
-| Test suite | 749 tests (29 attack and failure-mode) | CI: ruff, format check, pytest, `alembic check`, web type-check and build |
+These are self-authored test sets, not independent benchmarks. The author of this project wrote the guard cases, the retrieval queries and the simulator, with AI assistance, and the rules and retrieval settings were developed while looking at the same sets. They have not been run on held-out or real traffic, so treat the numbers as regression checks that show the components work, not as evidence of accuracy in production.
 
-Reports and datasets are in [`eval/`](eval/). Reranking is optional (`RAG_RERANK=true`). The recommender is trained and tested on simulated buyers, so its numbers validate the method, not real-world accuracy.
+| Component | Data and who wrote it | n | Result |
+|---|---|---|---|
+| Rule-based guards | Hand-written messages (`eval/golden.jsonl`): 40 English, 21 Hinglish, 2 Devanagari | 63 (41 risky, 22 benign) | 41 of 41 risky caught; 0 of 22 benign blocked |
+| Retrieval | Queries written against a synthetic 104-chunk knowledge base for the seeded demo company (`eval/rag_golden.jsonl`) | 52 (38 in scope, 14 out of scope), k = 4 | Local model (MiniLM): keyword Recall 0.83 / MRR 0.75 / nDCG 0.74; hybrid 0.91 / 0.87 / 0.84; hybrid + rerank 0.95 / 0.99 / 0.94. Gemini embeddings: dense 0.99 / 0.97 / 0.97; hybrid 0.93 / 0.92 / 0.88 |
+| Out-of-scope handling | The same 52 queries | 14 out of scope, 38 in scope | Refused 14 of 14 out-of-scope; wrongly refused 2 of 38 in-scope (local model) and 0 of 38 (Gemini) |
+| Recommender | Simulated buyers from `recommend/simulate.py`; no real buyer data. Models trained on seeds 11 to 13, tested on seed 7 with a different catalogue | 397 buyers, 420 units, relevant items held out | NDCG@5: hybrid 0.61, collaborative filtering 0.52, content 0.42, random 0.02, popularity 0.01. Learned ranker vs formula for returning buyers: 0.62 vs 0.38 |
+| Live conversations | Three scripted booking dialogues run by the author against Claude Haiku 5.5 | 3 | 0 handoffs, 0 premature bookings; 4 to 20 s per reply; about 0.1 to 0.25 cent per message |
+| Test suite | pytest | 749 tests (29 attack and failure-mode) | CI: ruff, format check, pytest, `alembic check`, web type-check and build |
+
+Reports and datasets are in [`eval/`](eval/). The retrieval sets are small (38 and 14 queries), so a single query moves a rate by 2 to 7 points. The Gemini hybrid scores below its own dense-only score: reciprocal-rank fusion lets the weaker keyword list pull down a strong dense list, so the default has not been switched. Reranking is optional (`RAG_RERANK=true`) and was measured on the local model only. Because the recommender is trained and tested on data the same simulator generates, its numbers show the method and metrics work, not real-world accuracy.
 
 ## Features
 
@@ -99,6 +101,6 @@ Only the database and a model key are required. Gemini embeddings, Langfuse, Com
 
 - Not deployed; runs locally against Supabase.
 - No real traffic: sample data is fictional, the recommender uses simulated buyers, and the live conversation check is small.
-- Unit-tested but not validated live end to end: per-company Gmail and Calendar connections, Google sign-in, Langfuse dashboards, Gemini retrieval quality.
+- Unit-tested but not validated live end to end: per-company Gmail and Calendar connections, Google sign-in, Langfuse dashboards.
 - Latency is 4 to 20 s per reply (several sequential model calls); responses are not streamed.
 - No WhatsApp channel; no CRM sync beyond CSV export.

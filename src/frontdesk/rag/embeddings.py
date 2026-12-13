@@ -149,7 +149,10 @@ class GeminiEmbedder:
                 return r.json()
             if r.status_code in (429, 500, 502, 503, 504) and attempt < retries:
                 wait = r.headers.get("retry-after")
-                self._sleep(min(float(wait), 60) if wait and wait.isdigit() else delay)
+                pause = min(float(wait), 60) if wait and wait.isdigit() else delay
+                if r.status_code == 429:  # quota is per minute: a few seconds never clears it
+                    pause = max(pause, 20.0)
+                self._sleep(pause)
                 delay = min(delay * 2, 30)
                 continue
             raise EmbeddingError(f"embedding API returned HTTP {r.status_code}")

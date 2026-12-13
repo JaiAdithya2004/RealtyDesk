@@ -79,7 +79,7 @@ def test_query_format_cache_and_pii_scrub():
 def test_retries_rate_limits_then_succeeds():
     f = Fake(httpx.Response(429), httpx.Response(503), batch_ok)
     out = f.embedder().embed_documents(["x"])
-    assert len(out) == 1 and len(f.calls) == 3 and f.sleeps == [1.0, 2.0]
+    assert len(out) == 1 and len(f.calls) == 3 and f.sleeps == [20.0, 2.0]
 
 
 def test_gives_up_with_a_clean_error_that_never_contains_the_key():
