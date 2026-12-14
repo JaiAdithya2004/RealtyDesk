@@ -4,6 +4,8 @@ A multi-tenant conversational agent for Indian real-estate sellers. It answers b
 
 The design constraint is that the language model never has the last word on anything that matters: it plans and drafts, while deterministic code validates, executes and sends.
 
+**Live demo:** https://real-estate-agent-zeta.vercel.app (web on Vercel, API on FastAPI Cloud, database on Supabase; free tiers, so the first request after a quiet period is slow).
+
 ## Problem
 
 Enquiries arrive at all hours in mixed Hindi and English and repeat the same questions: price, size, availability, visit times. Slow or inconsistent replies lose leads between the first message and a booked visit. Unconstrained model replies add legal exposure: an unsupported "RERA approved" claim, a promised return, a token payment accepted in chat, or steering by religion or community.
@@ -103,7 +105,7 @@ Only the database and a model key are required. Gemini embeddings, Langfuse, Com
 
 ## Limitations
 
-- Not deployed; runs locally against Supabase.
+- The live demo runs on free tiers: the API sleeps when idle, which pauses reminders and follow-ups, and no email keys are set there. AI spend is capped, after which chats go to a person.
 - No real traffic: sample data is fictional, the recommender uses simulated buyers, and the live conversation check is small.
 - Unit-tested but not validated live end to end: per-company Gmail and Calendar connections, Google sign-in, Langfuse dashboards.
 - Latency is 4 to 20 s per reply (several sequential model calls); responses are not streamed.

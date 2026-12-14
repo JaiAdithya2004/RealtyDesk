@@ -1,0 +1,11 @@
+# Not needed by the running API
+.env
+.env.*
+.venv/
+__pycache__/
+tests/
+web/
+data/
+eval/
+docs/
+scripts/
