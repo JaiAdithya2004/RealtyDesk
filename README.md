@@ -1,6 +1,6 @@
-# Real-estate front-desk agent
+# RealtyDesk: AI Front Desk for Real Estate
 
-A multi-tenant conversational agent for Indian real-estate sellers. It answers buyer enquiries in English and Hinglish from the seller's own inventory and documents, books site visits behind a human-approval step, and produces a verified lead brief for the sales team.
+A multi-tenant conversational agent for Indian real-estate sellers. It answers buyer enquiries in English and Hinglish from the seller's own inventory and documents, books site visits (automatically by default, or after staff approval), and produces a verified lead brief for the sales team.
 
 The design constraint is that the language model never has the last word on anything that matters: it plans and drafts, while deterministic code validates, executes and sends.
 
@@ -17,15 +17,16 @@ message -> consent + rate limit -> redact (card, UPI, Aadhaar, PAN) -> pre-guard
         -> understand (intent, language, slots) -> capture lead
         -> tool loop (plan -> execute, step cap 4) -> compose -> review (LLM, 1 retry)
         -> post-guards -> send
-                                  hold_visit -> interrupt() -> staff decision -> confirm / reject
+                                  hold_visit -> confirm (default)
+                                             or interrupt() -> staff decision -> confirm / reject
 ```
 
-- **Orchestration:** LangGraph state graph, Postgres checkpointer (schema `checkpoints`). A visit waiting for approval survives a process restart.
+- **Orchestration:** LangGraph state graph, Postgres checkpointer (schema `checkpoints`). With approval switched on, a visit waiting for staff survives a process restart.
 - **Tools:** plain Python with Pydantic argument models and a registry. `tenant_id` is injected by code and is never a model argument; unknown arguments are rejected.
 - **Failure mode:** an LLM outage, refusal, invalid output or a reviewer that cannot approve a draft fails closed to a fixed handoff message and a human is notified.
 - **Search:** Postgres full-text and pgvector results fused with reciprocal-rank fusion, optional cross-encoder rerank. Questions outside the corpus return "not found" rather than a guess.
 - **Tenancy:** every table carries `tenant_id`; composite `(tenant_id, id)` foreign keys make cross-company references impossible at the database level. The `app` and `checkpoints` schemas are not exposed to Supabase REST (RLS enabled, `anon`/`authenticated` revoked).
-- **Visits:** `held` (15 min) -> `pending_approval` (4 h) -> `confirmed` or `rejected` by a named staff member. A partial unique index prevents double-booking. The model has no tool that confirms a visit, and it can only hold a time the buyer chose.
+- **Visits:** `held` (15 min) -> `confirmed` by code. With `AUTO_CONFIRM_VISITS=false`: `held` -> `pending_approval` (4 h) -> `confirmed` or `rejected` by a named staff member. A partial unique index prevents double-booking. The model has no tool that confirms a visit, and it can only hold a time the buyer chose.
 
 Diagrams and design decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
