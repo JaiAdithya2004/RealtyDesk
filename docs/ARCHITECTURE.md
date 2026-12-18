@@ -61,7 +61,7 @@ Any model failure (outage, refusal, bad structure, missing credential) fails **c
 
 ## Visit lifecycle
 
-`held` (15 min) -> `submit_for_approval` -> `pending_approval` (4 h) -> `confirmed` or `rejected` by a named staff member. Expiry frees the slot. The database blocks double-booking with a partial unique index; the model cannot confirm a visit (that tool is not model-callable).
+By default a held time (15 min) is confirmed by code straight away. With `AUTO_CONFIRM_VISITS=false` it goes `held` -> `pending_approval` (4 h) -> `confirmed` or `rejected` by a named staff member. Expiry frees the slot. The database blocks double-booking with a partial unique index; the model cannot confirm a visit (that tool is not model-callable).
 
 ## Where each safety property is enforced
 
@@ -70,9 +70,9 @@ Any model failure (outage, refusal, bad structure, missing credential) fails **c
 | A tenant never sees another tenant's data | `tenant_id` injected by code (never a model argument); composite `(tenant_id, id)` foreign keys; 404 on foreign ids |
 | No invented prices | post-guard parses lakh/crore/karod/`85L`/Devanagari and requires a match in tool results or the buyer's own words |
 | No payments or card data | pre-guard refusal + redaction before storage, checkpoint, model or trace |
-| Human approves visits | graph `interrupt()`; approver comes from the bearer token |
+| Human approves visits (when switched on) | graph `interrupt()`; approver comes from the bearer token |
 | Survives restarts | Postgres checkpointer (verified: pause, restart, resume) |
-| Regression safety | 63-case golden set (`eval/golden.jsonl`) and the 749-test suite, run in CI |
+| Regression safety | 63-case golden set (`eval/golden.jsonl`) and the 753-test suite, run in CI |
 
 ## Design decisions
 

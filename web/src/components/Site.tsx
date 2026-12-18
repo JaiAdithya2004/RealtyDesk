@@ -5,13 +5,13 @@ import { signOut, useBuyer } from "../buyer";
 
 export function Logo() {
   return (
-    <Link to="/" className="flex items-center gap-2" aria-label="Front Desk home">
+    <Link to="/" className="flex items-center gap-2" aria-label="RealtyDesk home">
       <svg viewBox="0 0 24 24" className="size-7">
         <path d="M12 2 22 7.5 12 13 2 7.5Z" fill="#7c2048" />
         <path d="M2 7.5 12 13v9L2 16.5Z" fill="#121317" />
         <path d="M22 7.5 12 13v9l10-5.5Z" fill="#3b3b39" />
       </svg>
-      <span className="text-xl font-extrabold tracking-tight">frontdesk</span>
+      <span className="text-xl font-extrabold tracking-tight">RealtyDesk</span>
     </Link>
   );
 }

@@ -2,13 +2,11 @@
 
 The full detail behind the [README](../README.md): guards, API, privacy, calendar, exports and more.
 
-A LangGraph agent that answers unit questions from tool data only, books site visits with human approval, and writes verified lead briefs. English and Hinglish. Design decisions are in [ARCHITECTURE.md](ARCHITECTURE.md).
+A LangGraph agent that answers unit questions from tool data only, books site visits (automatically by default, or after staff approval), and writes verified lead briefs. English and Hinglish. Design decisions are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Status:** feature complete and tested locally: agent with staff approval, guards, verified lead briefs, FastAPI, React web app, knowledge search, MCP server, recommender, inventory and document import, email notifications, CI.
+**Status:** deployed (see the live demo link in the [README](../README.md)). Covered by tests with fakes or mocks but not validated live end to end: per-company Gmail and Calendar connections, Google sign-in and Langfuse dashboards.
 
-**Not yet verified live** (covered by tests with fakes or mocks; needs keys): the Claude adapter, Langfuse, Gemini embeddings, Composio email. Not yet deployed.
-
-Docs: [architecture and design decisions](ARCHITECTURE.md) · [deploy guide](DEPLOY.md)
+Docs: [architecture and design decisions](ARCHITECTURE.md) · [evaluation](EVALUATION.md) · [deploy guide](DEPLOY.md)
 
 ## Dev setup
 
@@ -325,4 +323,4 @@ python -m frontdesk.rag.files data/private/<firm>/docs --tenant <tenant_id> --pr
 - Re-running only re-embeds what changed.
 - Prices in documents are masked in answers (prices come only from the live inventory), and instruction-like passages are withheld.
 
-**Embeddings.** `EMBEDDING_PROVIDER=local` (default) or `gemini` (`GEMINI_API_KEY`; `gemini-embedding-2` truncated to 384 dimensions). With Gemini, document text and search queries are sent to Google; phone numbers, emails and ID numbers are stripped from queries first. Re-index after switching provider. If the provider is unavailable at query time, search falls back to keyword-only. Compare quality with `python -m frontdesk.rag.evaluate --embedder gemini` (writes `eval/rag_report_gemini.md`). The Gemini path is covered by mocked tests; it has not yet been run against the live API.
+**Embeddings.** `EMBEDDING_PROVIDER=local` (default) or `gemini` (`GEMINI_API_KEY`; `gemini-embedding-2` truncated to 384 dimensions). With Gemini, document text and search queries are sent to Google; phone numbers, emails and ID numbers are stripped from queries first. Re-index after switching provider. If the provider is unavailable at query time, search falls back to keyword-only. Compare quality with `python -m frontdesk.rag.evaluate --embedder gemini` (writes `eval/rag_report_gemini.md`). The Gemini path is covered by mocked tests and has been run against the live API (results above).

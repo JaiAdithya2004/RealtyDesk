@@ -192,7 +192,7 @@ function Chat({ siteKeyParam: key, companyId, buyer }: { siteKeyParam?: string; 
           </Link>
           <span className="flex size-10 items-center justify-center rounded-md bg-accent font-bold">{site?.name[0] ?? "F"}</span>
           <div>
-            <h1 className="font-semibold">{site?.name ?? "Front desk"}</h1>
+            <h1 className="font-semibold">{site?.name ?? "RealtyDesk"}</h1>
           </div>
         </div>
         <button onClick={restart} className="rounded-md bg-white/15 px-3 py-1.5 text-xs hover:bg-white/25">
