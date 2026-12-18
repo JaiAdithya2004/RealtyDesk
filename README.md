@@ -155,11 +155,5 @@ With no failures in n cases, the 95% upper bound on the true failure rate is abo
 ## Limitations
 
 - The live demo runs on free tiers: the API sleeps when idle, which pauses reminders and follow-ups, and no email keys are set there. AI spend is capped, after which chats go to a person.
-- No real traffic: the sample data is fictional, the recommender is trained on simulated buyers, and the live conversation check is small.
-- Unit-tested but not validated live end to end: per-company Gmail and Calendar connections, Google sign-in, Langfuse dashboards.
-- Latency is 4 to 20 s per reply (several sequential model calls) and responses are not streamed.
 - No WhatsApp channel, and no CRM sync beyond CSV export.
 
-## Author
-
-Built by [JaiAdithya2004](https://github.com/JaiAdithya2004).
