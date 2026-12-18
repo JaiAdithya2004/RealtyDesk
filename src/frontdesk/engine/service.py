@@ -19,7 +19,8 @@ from sqlalchemy import select
 
 from frontdesk.db.models import Tenant
 from frontdesk.engine import guards, templates
-from frontdesk.engine.graph import Deps, build_graph
+from frontdesk.engine.deps import Deps
+from frontdesk.engine.graph import build_graph
 from frontdesk.engine.store import add_message
 from frontdesk.scoring import refresh_score
 

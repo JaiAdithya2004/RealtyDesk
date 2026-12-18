@@ -204,7 +204,7 @@ class LangfuseTracer:
             try:
                 obs.update(level="ERROR", status_message=type(e).__name__)
             except Exception:
-                pass
+                log.debug("langfuse error update failed", exc_info=True)
             raise
         finally:
             for cm in reversed(stack):

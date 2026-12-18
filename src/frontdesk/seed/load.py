@@ -41,7 +41,7 @@ def load(engine: Engine, ds: Dataset) -> dict[str, int]:
         s.execute(insert(m.StaffUser), [{**u, "password_hash": demo} for u in ds.staff])
         s.execute(
             insert(m.Project),
-            [{k: v for k, v in p.items()} for p in ds.projects],
+            [dict(p.items()) for p in ds.projects],
         )
         proj_id = {
             (r.tenant_id, r.name): r.id

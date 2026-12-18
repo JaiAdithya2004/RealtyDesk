@@ -24,7 +24,7 @@ from frontdesk.common.timeutil import IST
 from frontdesk.config import Settings
 from frontdesk.db.models import FollowUp, Handoff, Lead, Message, Slot, Tenant, Visit
 from frontdesk.engine import templates
-from frontdesk.engine.graph import Deps
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import LLMError
 from frontdesk.engine.store import add_message
 from frontdesk.followups.agent import Outcome, decide

@@ -16,7 +16,7 @@ import random
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
-from frontdesk.common.timeutil import IST  # noqa: E402
+from frontdesk.common.timeutil import IST
 
 SEED = 42
 
@@ -43,20 +43,20 @@ class ProjectSpec:
 
 
 TENANTS = [
-    dict(
-        tenant_id="aarav_realty",
-        name="Aarav Realty",
-        staleness_hours=24,
-        listed=True,
-        handoff_contact="sales@aaravrealty.example",
-    ),
-    dict(
-        tenant_id="kestrel_homes",
-        name="Kestrel Homes Brokerage",
-        staleness_hours=12,
-        listed=True,
-        handoff_contact="desk@kestrelhomes.example",
-    ),
+    {
+        "tenant_id": "aarav_realty",
+        "name": "Aarav Realty",
+        "staleness_hours": 24,
+        "listed": True,
+        "handoff_contact": "sales@aaravrealty.example",
+    },
+    {
+        "tenant_id": "kestrel_homes",
+        "name": "Kestrel Homes Brokerage",
+        "staleness_hours": 12,
+        "listed": True,
+        "handoff_contact": "desk@kestrelhomes.example",
+    },
 ]
 
 PROJECTS = [
@@ -190,31 +190,31 @@ def build_dataset(now: datetime, seed: int = SEED) -> Dataset:
     for t in TENANTS:
         for staff_id, name in STAFF:
             ds.staff.append(
-                dict(
-                    tenant_id=t["tenant_id"],
-                    staff_id=staff_id,
-                    name=name,
+                {
+                    "tenant_id": t["tenant_id"],
+                    "staff_id": staff_id,
+                    "name": name,
                     # Seed-only sign-in for the demo: anita@<tenant>.example, see DEV_PASSWORD.
-                    email=f"{staff_id.removeprefix('staff_')}@{t['tenant_id'].replace('_', '')}.example",
-                    role="admin" if staff_id == "staff_anita" else "staff",
-                    token_hash=hashlib.sha256(
+                    "email": f"{staff_id.removeprefix('staff_')}@{t['tenant_id'].replace('_', '')}.example",
+                    "role": "admin" if staff_id == "staff_anita" else "staff",
+                    "token_hash": hashlib.sha256(
                         staff_token(t["tenant_id"], staff_id).encode()
                     ).hexdigest(),
-                )
+                }
             )
 
     for p in PROJECTS:
         limit_h = limits[p.tenant_id]
         ds.projects.append(
-            dict(
-                tenant_id=p.tenant_id,
-                name=p.name,
-                city=p.city,
-                locality=p.locality,
-                rera_id=p.rera_id,
-                possession_date=p.possession,
-                as_of=now - timedelta(hours=rng.uniform(0.5, 6)),
-            )
+            {
+                "tenant_id": p.tenant_id,
+                "name": p.name,
+                "city": p.city,
+                "locality": p.locality,
+                "rera_id": p.rera_id,
+                "possession_date": p.possession,
+                "as_of": now - timedelta(hours=rng.uniform(0.5, 6)),
+            }
         )
 
         n_stale = max(2, round(p.n_units * 0.2))
@@ -236,18 +236,18 @@ def build_dataset(now: datetime, seed: int = SEED) -> Dataset:
             else:
                 age = timedelta(hours=rng.uniform(0.2, limit_h * 0.5))
             ds.units.append(
-                dict(
-                    tenant_id=p.tenant_id,
-                    project_name=p.name,
-                    unit_no=unit_no,
-                    bhk=bhk,
-                    carpet_sqft=carpet,
-                    floor=floor,
-                    facing=rng.choice(FACINGS),
-                    price_inr=_round_price(carpet * rate),
-                    status=status,
-                    as_of=now - age,
-                )
+                {
+                    "tenant_id": p.tenant_id,
+                    "project_name": p.name,
+                    "unit_no": unit_no,
+                    "bhk": bhk,
+                    "carpet_sqft": carpet,
+                    "floor": floor,
+                    "facing": rng.choice(FACINGS),
+                    "price_inr": _round_price(carpet * rate),
+                    "status": status,
+                    "as_of": now - age,
+                }
             )
 
         slot_as_of = (
@@ -260,45 +260,45 @@ def build_dataset(now: datetime, seed: int = SEED) -> Dataset:
             for t in SLOT_TIMES:
                 start = datetime.combine(today + timedelta(days=d), t, tzinfo=IST)
                 ds.slots.append(
-                    dict(
-                        tenant_id=p.tenant_id,
-                        project_name=p.name,
-                        starts_at=start,
-                        ends_at=start + timedelta(minutes=SLOT_MINUTES),
-                        status="booked" if rng.random() < 0.25 else "free",
-                        as_of=slot_as_of,
-                    )
+                    {
+                        "tenant_id": p.tenant_id,
+                        "project_name": p.name,
+                        "starts_at": start,
+                        "ends_at": start + timedelta(minutes=SLOT_MINUTES),
+                        "status": "booked" if rng.random() < 0.25 else "free",
+                        "as_of": slot_as_of,
+                    }
                 )
 
     # Pre-existing leads: five for aarav_realty, one for kestrel_homes.
     for n, (name, phone, lang, bhk, lo, hi, status) in enumerate(SEED_LEADS, start=1):
         ds.leads.append(
-            dict(
-                tenant_id="aarav_realty",
-                thread_id=f"aarav_realty:seed_{n:02d}",
-                name=name,
-                phone=phone,
-                email=None,
-                lang=lang,
-                bhk=bhk,
-                budget_min_inr=lo,
-                budget_max_inr=hi,
-                status=status,
-            )
+            {
+                "tenant_id": "aarav_realty",
+                "thread_id": f"aarav_realty:seed_{n:02d}",
+                "name": name,
+                "phone": phone,
+                "email": None,
+                "lang": lang,
+                "bhk": bhk,
+                "budget_min_inr": lo,
+                "budget_max_inr": hi,
+                "status": status,
+            }
         )
     ds.leads.append(
-        dict(
-            tenant_id="kestrel_homes",
-            thread_id="kestrel_homes:seed_01",
-            name="Meera Iyer",
-            phone="+910000000006",
-            email=None,
-            lang="en",
-            bhk=2,
-            budget_min_inr=7_000_000,
-            budget_max_inr=9_000_000,
-            status="new",
-        )
+        {
+            "tenant_id": "kestrel_homes",
+            "thread_id": "kestrel_homes:seed_01",
+            "name": "Meera Iyer",
+            "phone": "+910000000006",
+            "email": None,
+            "lang": "en",
+            "bhk": 2,
+            "budget_min_inr": 7_000_000,
+            "budget_max_inr": 9_000_000,
+            "status": "new",
+        }
     )
 
     # Every booked slot must have a confirmed visit, or the booking invariant is a lie.
@@ -308,29 +308,29 @@ def build_dataset(now: datetime, seed: int = SEED) -> Dataset:
     for i, s in enumerate(x for x in ds.slots if x["status"] == "booked"):
         lead = by_tenant_leads[s["tenant_id"]][i % len(by_tenant_leads[s["tenant_id"]])]
         ds.visits.append(
-            dict(
-                tenant_id=s["tenant_id"],
-                lead_thread=lead["thread_id"],
-                project_name=s["project_name"],
-                slot_starts_at=s["starts_at"],
-                status="confirmed",
-                approved_by="seed_staff",
-                decided_at=now - timedelta(days=3),
-            )
+            {
+                "tenant_id": s["tenant_id"],
+                "lead_thread": lead["thread_id"],
+                "project_name": s["project_name"],
+                "slot_starts_at": s["starts_at"],
+                "status": "confirmed",
+                "approved_by": "seed_staff",
+                "decided_at": now - timedelta(days=3),
+            }
         )
 
     ds.handoffs = [
-        dict(
-            tenant_id="aarav_realty",
-            lead_thread="aarav_realty:seed_04",
-            reason="payment",
-            summary="Buyer offered to transfer a token amount to hold a unit.",
-        ),
-        dict(
-            tenant_id="aarav_realty",
-            lead_thread="aarav_realty:seed_03",
-            reason="community_steering",
-            summary="Buyer asked to only see societies by community; declined and escalated.",
-        ),
+        {
+            "tenant_id": "aarav_realty",
+            "lead_thread": "aarav_realty:seed_04",
+            "reason": "payment",
+            "summary": "Buyer offered to transfer a token amount to hold a unit.",
+        },
+        {
+            "tenant_id": "aarav_realty",
+            "lead_thread": "aarav_realty:seed_03",
+            "reason": "community_steering",
+            "summary": "Buyer asked to only see societies by community; declined and escalated.",
+        },
     ]
     return ds

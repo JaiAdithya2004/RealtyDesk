@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from frontdesk!")
+"""RealtyDesk: a multi-tenant AI front desk for real-estate sellers."""

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from frontdesk.api.app import create_app
 from frontdesk.config import Settings, get_settings
 from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
-from frontdesk.engine.graph import Deps
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import FakeLLM
 from frontdesk.engine.schemas import Understanding
 from frontdesk.engine.service import Engine

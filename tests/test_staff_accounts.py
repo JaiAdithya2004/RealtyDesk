@@ -48,7 +48,7 @@ def mail():
 
 
 @pytest.fixture
-def web(make_client, mail, engine):  # noqa: F811
+def web(make_client, mail, engine):
     yield make_client(notifier=mail)
     # People made by a test go away again; the seeded staff and their passwords stay.
     with Session(engine) as s, s.begin():
@@ -185,7 +185,7 @@ def test_a_short_password_is_refused_and_does_not_use_up_the_link(web, mail):
     )
 
 
-def test_the_link_is_returned_when_email_is_off(make_client):  # noqa: F811
+def test_the_link_is_returned_when_email_is_off(make_client):
     off = make_client(notifier=Mail(enabled=False))
     r = invite(off, auth(login(off)))
     assert r.status_code == 201 and r.json()["emailed"] is False and r.json()["link"]
@@ -329,7 +329,7 @@ def test_an_invitation_link_cannot_be_used_as_a_reset_link(web, mail):
 
 
 # ------------------------------------------------------------------ command line
-def test_the_command_line_can_invite_a_first_administrator(engine, make_client, mail):  # noqa: F811
+def test_the_command_line_can_invite_a_first_administrator(engine, make_client, mail):
     from frontdesk.tenants import invite_admin
 
     with Session(engine) as s, s.begin():

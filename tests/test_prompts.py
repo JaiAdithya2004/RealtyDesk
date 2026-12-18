@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from frontdesk import prompt_files
-from frontdesk.engine import graph, prompts, templates
+from frontdesk.engine import model_context, prompts, templates
 from frontdesk.engine.anthropic_llm import AnthropicLLM
 from frontdesk.engine.schemas import Critique, ToolDecision, Understanding
 from frontdesk.spend import cost_usd
@@ -56,7 +56,7 @@ def test_the_context_drops_what_the_model_does_not_need():
     old = {**row, "stale": True}
     state = {"tool_results": [{"tool": "t", "result": {"ok": True, "data": {"units": [row, old]}}}],
              "slots": {}, "approval": None}  # fmt: skip
-    body = graph._context(state)["content"].removeprefix("CONTEXT ")
+    body = model_context.context(state)["content"].removeprefix("CONTEXT ")
     fresh, stale = json.loads(body)["tool_results"][0]["result"]["data"]["units"]
     assert fresh == {"unit_id": 1, "price_display": "₹85 L"}
     assert stale["stale"] is True and stale["as_of"] == "2026-01-01"

@@ -12,7 +12,7 @@ from frontdesk.common.timeutil import IST
 from frontdesk.config import Settings, get_settings
 from frontdesk.db import models as m
 from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
-from frontdesk.engine.graph import Deps
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import FakeLLM
 from frontdesk.engine.service import Engine
 from frontdesk.importer.inventory import add_visit_slots
@@ -59,7 +59,7 @@ def test_a_company_can_offer_many_times_on_chosen_days():
         {"week": {"funday": ["10:00"]}},
         {"slot_minutes": 5},
         {"horizon_days": 400},
-        {"week": {"mon": [f"{h:02d}:00" for h in range(0, 24)] + ["23:30"]}},
+        {"week": {"mon": [f"{h:02d}:00" for h in range(24)] + ["23:30"]}},
     ],
 )
 def test_bad_schedules_are_refused(bad):

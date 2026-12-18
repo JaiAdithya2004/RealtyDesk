@@ -6,6 +6,7 @@ with chosen weekdays, monthly, yearly; INTERVAL, COUNT, UNTIL). A repeat rule be
 is counted in `skipped` so staff are told, instead of being guessed at.
 """
 
+import contextlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -257,10 +258,8 @@ def _add_event(lines: list[str], w0: datetime, w1: datetime, out: Busy) -> None:
         name, params, value = _split(line)
         if name == "EXDATE":
             for v in value.split(","):
-                try:
+                with contextlib.suppress(ValueError):
                     exdates.add(_when(v, params)[0])
-                except ValueError:
-                    pass
         else:
             props.setdefault(name, (params, value))
     if props.get("STATUS", ({}, ""))[1].upper() == "CANCELLED":

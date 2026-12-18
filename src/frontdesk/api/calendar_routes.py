@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from frontdesk.api.auth import ApiError, StaffCtx
+from frontdesk.common.timeutil import iso
 from frontdesk.config import Settings
 from frontdesk.db import models as m
 from frontdesk.db.enums import SlotStatus, VisitStatus
@@ -30,10 +31,6 @@ from frontdesk.schedule.busy import BusyError, clean_url
 from frontdesk.schedule.config import DAYS, Schedule, load
 from frontdesk.schedule.ics import VisitEvent, build_feed
 from frontdesk.schedule.slots import sync_tenant
-
-
-def _iso(dt):
-    return dt.isoformat() if dt else None
 
 
 def _message(e: ValidationError) -> str:
@@ -94,7 +91,7 @@ def register_calendar_routes(app: FastAPI, engine, staff, db, cfg: Settings) -> 
             ),
             "busy": {
                 "connected": bool(t.calendar_busy_url),
-                "last_checked": _iso(t.calendar_busy_checked_at),
+                "last_checked": iso(t.calendar_busy_checked_at),
                 "error": t.calendar_busy_error,
                 "busy_times_ahead": n_busy or 0,
                 "confirmed_visits_in_busy_times": clashing or 0,

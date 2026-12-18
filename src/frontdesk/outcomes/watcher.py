@@ -22,7 +22,7 @@ from sqlalchemy import and_, exists, func, or_, select
 from frontdesk.config import Settings
 from frontdesk.db.models import DeletionRequest, Lead, Message, Slot, Visit
 from frontdesk.engine import prompts
-from frontdesk.engine.graph import Deps
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import LLMError, Msg
 
 log = logging.getLogger("frontdesk.outcomes")

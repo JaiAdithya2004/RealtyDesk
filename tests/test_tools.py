@@ -225,13 +225,13 @@ def test_save_lead_upsert_and_no_overwrite_with_none(db):
 
 def test_save_lead_validation(db):
     bad = [
-        dict(phone="12345"),
-        dict(email="nope"),
-        dict(lang="fr"),
-        dict(bhk=0),
-        dict(budget_min_inr=-1),
-        dict(budget_min_inr=9, budget_max_inr=1),
-        dict(colour="red"),
+        {"phone": "12345"},
+        {"email": "nope"},
+        {"lang": "fr"},
+        {"bhk": 0},
+        {"budget_min_inr": -1},
+        {"budget_min_inr": 9, "budget_max_inr": 1},
+        {"colour": "red"},
     ]
     for kw in bad:
         assert not save_lead(db, T, "aarav_realty:bad", now=NOW, **kw).ok, kw

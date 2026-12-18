@@ -63,7 +63,7 @@ def _budget(lead: Lead) -> str:
     return ""
 
 
-def _iso(dt) -> str:
+def _csv_time(dt) -> str:
     return dt.astimezone(UTC).strftime("%Y-%m-%d %H:%M") if dt else ""
 
 
@@ -111,7 +111,7 @@ def lead_csv(leads: list[Lead], visit_counts: dict[int, int], crm: bool) -> str:
                     ld.score if ld.score is not None else "",
                     ld.lang,
                     safe_cell(note),
-                    _iso(ld.created_at),
+                    _csv_time(ld.created_at),
                 ]
             )
     else:
@@ -161,8 +161,8 @@ def lead_csv(leads: list[Lead], visit_counts: dict[int, int], crm: bool) -> str:
                     visit_counts.get(ld.id, 0),
                     ld.outcome or "",
                     safe_cell(ld.outcome_note),
-                    _iso(ld.created_at),
-                    _iso(ld.updated_at),
+                    _csv_time(ld.created_at),
+                    _csv_time(ld.updated_at),
                 ]
             )
     return out.getvalue()

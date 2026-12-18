@@ -10,7 +10,7 @@ from frontdesk.api.app import create_app
 from frontdesk.config import Settings, get_settings
 from frontdesk.db import models as m
 from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
-from frontdesk.engine.graph import Deps
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import FakeLLM, LLMError
 from frontdesk.engine.service import Engine
 from frontdesk.followups.agent import FollowupStep, decide, tool_lines

@@ -168,7 +168,7 @@ def test_follow_ups_need_their_own_yes_and_stop_when_deletion_is_requested(db):
 
 
 def test_a_drafted_follow_up_is_not_sent_if_the_buyer_then_asked_for_deletion(db):
-    from frontdesk.engine.graph import Deps
+    from frontdesk.engine.deps import Deps
     from frontdesk.engine.llm import FakeLLM
     from frontdesk.notifications.notify import NoopNotifier
 
@@ -445,7 +445,7 @@ def test_asking_for_deletion_pauses_the_chat_and_cancelling_restores_it(web, llm
     assert say(web, conv).status_code == 200
 
 
-def test_one_chat_cannot_ask_about_another_companys_chat(web, cleanup):  # noqa: F811
+def test_one_chat_cannot_ask_about_another_companys_chat(web, cleanup):
     conv = new_conv()
     web.post("/v1/privacy/delete", json={"conv_id": conv}, headers=BUYER)
     cleanup["threads"].append((T, f"{T}:{conv}"))
@@ -455,7 +455,7 @@ def test_one_chat_cannot_ask_about_another_companys_chat(web, cleanup):  # noqa:
     assert other["deletion"] is None
 
 
-def test_signing_up_needs_agreement_when_it_is_required(web, cleanup):  # noqa: F811
+def test_signing_up_needs_agreement_when_it_is_required(web, cleanup):
     b = body()
     cleanup["buyers"].append(b["email"])
     r = web.post("/v1/buyers/signup", json=b)
@@ -516,7 +516,7 @@ def account_without_agreement(engine, b) -> str:
     return token
 
 
-def test_account_deletion_needs_the_password_and_can_be_cancelled(web, cleanup):  # noqa: F811
+def test_account_deletion_needs_the_password_and_can_be_cancelled(web, cleanup):
     b = body(accepted_privacy=True)
     cleanup["buyers"].append(b["email"])
     token = {"X-Buyer-Token": web.post("/v1/buyers/signup", json=b).json()["token"]}
@@ -534,7 +534,7 @@ def test_account_deletion_needs_the_password_and_can_be_cancelled(web, cleanup):
     assert web.get("/v1/privacy/account", headers=token).json()["deletion"] is None
 
 
-def test_staff_see_their_own_requests_and_can_erase_early(web, engine, cleanup):  # noqa: F811
+def test_staff_see_their_own_requests_and_can_erase_early(web, engine, cleanup):
     with Session(engine) as s, s.begin():
         mine, _ = make_chat(s, T)
         theirs, _ = make_chat(s, OTHER)
@@ -571,7 +571,7 @@ def test_staff_see_their_own_requests_and_can_erase_early(web, engine, cleanup):
     assert hist and hist[0]["lead"] is None and "Priya" not in str(hist)
 
 
-def test_staff_can_start_a_request_for_a_buyer_who_asked_by_phone(web, engine, cleanup):  # noqa: F811
+def test_staff_can_start_a_request_for_a_buyer_who_asked_by_phone(web, engine, cleanup):
     with Session(engine) as s, s.begin():
         lead, _ = make_chat(s, T)
         lead_id, thread = lead.id, lead.thread_id
@@ -594,7 +594,7 @@ def test_staff_can_start_a_request_for_a_buyer_who_asked_by_phone(web, engine, c
     )
 
 
-def test_privacy_staff_pages_need_a_staff_login(web):  # noqa: F811
+def test_privacy_staff_pages_need_a_staff_login(web):
     assert web.get("/v1/staff/privacy").status_code == 401
     assert web.post("/v1/staff/privacy/1/erase").status_code == 401
     assert web.post("/v1/staff/privacy/start", json={"lead_id": 1}).status_code == 401

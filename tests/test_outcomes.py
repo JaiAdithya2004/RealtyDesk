@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from frontdesk.config import Settings
 from frontdesk.db import models as m
-from frontdesk.engine.graph import Deps
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import FakeLLM, LLMError
 from frontdesk.followups.runner import _trigger
 from frontdesk.observability import RecordingTracer

@@ -25,8 +25,9 @@ from frontdesk.common.visibility import hide
 from frontdesk.config import Settings
 from frontdesk.db.models import FollowUp, Lead, Message, Project, Slot, Tenant, Visit
 from frontdesk.engine import guards, prompts, templates
-from frontdesk.engine.graph import Deps, _slim
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import Msg
+from frontdesk.engine.model_context import slim
 from frontdesk.importer.inventory import top_up_visit_slots
 from frontdesk.scoring import band
 from frontdesk.tools import LLM_TOOL_SPECS, call_tool
@@ -265,7 +266,7 @@ def decide(
         }
         if must_decide:
             ctx["note"] = "No more looking. Decide now: send, flag_staff or wait."
-        body = json.dumps(_slim(ctx), default=str, ensure_ascii=False, separators=(",", ":"))
+        body = json.dumps(slim(ctx), default=str, ensure_ascii=False, separators=(",", ":"))
         step = deps.llm.structured(
             FollowupStep, system, [Msg(role="user", content="CONTEXT " + body)]
         )

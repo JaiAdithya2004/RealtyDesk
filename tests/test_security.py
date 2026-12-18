@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from frontdesk.config import get_settings
 from frontdesk.db.models import GuardEvent, Handoff, Message, Slot, Tenant, Visit
 from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
-from frontdesk.engine.graph import Deps
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import FakeLLM, LLMError
 from frontdesk.engine.schemas import Critique, Slots, ToolDecision, Understanding
 from frontdesk.engine.service import Engine

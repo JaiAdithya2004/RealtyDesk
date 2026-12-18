@@ -51,9 +51,11 @@ def test_noop_tracer_is_inert():
 
 def test_recording_tracer_nests_and_scrubs():
     t = RecordingTracer()
-    with t.trace("turn", session_id="s", tenant_id="demo", input={"m": "mail me a@b.com"}):
-        with t.span("child") as h:
-            h.update(output="ok")
+    with (
+        t.trace("turn", session_id="s", tenant_id="demo", input={"m": "mail me a@b.com"}),
+        t.span("child") as h,
+    ):
+        h.update(output="ok")
     assert t.names() == ["turn", "child"]
     assert [s["depth"] for s in t.spans] == [0, 1]
     assert "a@b.com" not in str(t.traces)
@@ -61,9 +63,8 @@ def test_recording_tracer_nests_and_scrubs():
 
 def test_span_records_the_exception_and_reraises():
     t = RecordingTracer()
-    with pytest.raises(RuntimeError):
-        with t.span("boom"):
-            raise RuntimeError("x")
+    with pytest.raises(RuntimeError), t.span("boom"):
+        raise RuntimeError("x")
     assert t.spans[0]["error"] == "RuntimeError"
 
 

@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from frontdesk.api.auth import ApiError, BuyerCtx, StaffCtx
 from frontdesk.api.buyers import check_password, find_account
+from frontdesk.common.timeutil import iso
 from frontdesk.config import Settings
 from frontdesk.db.models import Buyer, DeletionRequest, Lead
 from frontdesk.privacy import consent, notice
@@ -60,12 +61,8 @@ class StartIn(BaseModel):
     erase_now: bool = False
 
 
-def _iso(dt):
-    return dt.isoformat() if dt else None
-
-
 def _deletion(req: DeletionRequest | None) -> dict | None:
-    return None if req is None else {"id": req.id, "scope": req.scope, "due_at": _iso(req.due_at)}
+    return None if req is None else {"id": req.id, "scope": req.scope, "due_at": iso(req.due_at)}
 
 
 def enforce(db: Session, cfg: Settings, tenant_id: str, thread_id: str, email: str | None) -> None:
@@ -135,7 +132,7 @@ def register_privacy_routes(
         tid, _ = locate(s, ctx, body.conv_id)
         req = request_chat(s, ctx.tenant_id, tid, "buyer", clock(), cfg)
         s.commit()
-        return {"requested": True, "due_at": _iso(req.due_at), "days": cfg.deletion_days}
+        return {"requested": True, "due_at": iso(req.due_at), "days": cfg.deletion_days}
 
     @app.post("/v1/privacy/delete/cancel")
     def cancel_delete_chat(body: ConvIn, ctx: BuyerCtx = Depends(buyer), s: Session = Depends(db)):
@@ -178,7 +175,7 @@ def register_privacy_routes(
             raise ApiError(403, "bad_password", "That password is not right.")
         req = request_account(s, b, "buyer", clock(), cfg)
         s.commit()
-        return {"requested": True, "due_at": _iso(req.due_at), "days": cfg.deletion_days}
+        return {"requested": True, "due_at": iso(req.due_at), "days": cfg.deletion_days}
 
     @app.post("/v1/privacy/account/cancel")
     def cancel_delete_account(s: Session = Depends(db), x_buyer_token: str | None = Header(None)):
@@ -193,11 +190,11 @@ def register_privacy_routes(
             "id": req.id,
             "status": req.status,
             "requested_by": req.requested_by,
-            "requested_at": _iso(req.requested_at),
-            "due_at": _iso(req.due_at),
+            "requested_at": iso(req.requested_at),
+            "due_at": iso(req.due_at),
             "days_left": max(0, (req.due_at - now).days) if req.status == "pending" else None,
             "lead": {"id": lead.id, "name": lead.name} if lead else None,
-            "completed_at": _iso(req.completed_at),
+            "completed_at": iso(req.completed_at),
             "completed_by": req.completed_by,
             "removed": req.summary or {},
         }
@@ -251,7 +248,7 @@ def register_privacy_routes(
         s.commit()
         return {
             "id": req.id,
-            "due_at": _iso(req.due_at),
+            "due_at": iso(req.due_at),
             "erased": removed is not None,
             "removed": removed,
         }

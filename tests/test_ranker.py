@@ -44,7 +44,7 @@ def test_training_learns_which_way_a_feature_points():
 
 def test_a_saved_model_loads_and_a_broken_one_is_ignored(tmp_path):
     path = tmp_path / "model.json"
-    ranker = Ranker({n: 0.5 for n in FEATURES}, -1.0, "test")
+    ranker = Ranker(dict.fromkeys(FEATURES, 0.5), -1.0, "test")
     ranker.save(path)
     assert Ranker.load(path) == ranker
     path.write_text('{"weights": {}}', encoding="utf-8")

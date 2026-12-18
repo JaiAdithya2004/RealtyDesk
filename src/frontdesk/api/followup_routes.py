@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from frontdesk.api.auth import ApiError, StaffCtx
+from frontdesk.common.timeutil import iso
 from frontdesk.config import Settings
 from frontdesk.db.models import FollowUp, Lead
 from frontdesk.followups.runner import FollowupError, approve, settle_decision
@@ -21,10 +22,6 @@ from frontdesk.scoring import band
 
 class ApproveIn(BaseModel):
     body: str | None = Field(None, max_length=2000)  # staff's own wording, if they changed it
-
-
-def _iso(dt):
-    return dt.isoformat() if dt else None
 
 
 def register_followup_routes(
@@ -46,8 +43,8 @@ def register_followup_routes(
             "reason": f.reason,
             "looked_at": [x["tool"] for x in f.steps or []],
             "emailed": f.emailed,
-            "created_at": _iso(f.created_at),
-            "sent_at": _iso(f.sent_at),
+            "created_at": iso(f.created_at),
+            "sent_at": iso(f.sent_at),
             "decided_by": f.decided_by,
         }
 

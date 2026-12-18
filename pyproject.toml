@@ -1,7 +1,7 @@
 [project]
 name = "frontdesk"
 version = "0.1.0"
-description = "Add your description here"
+description = "Multi-tenant AI front desk for Indian real-estate sellers: LangGraph agent, FastAPI, Postgres."
 readme = "README.md"
 authors = [
     { name = "JaiAdithya2004", email = "jaiaditya20042004@gmail.com" }
@@ -32,9 +32,6 @@ local = ["fastembed>=0.9.1"]
 [tool.fastapi]
 entrypoint = "frontdesk.asgi:app"
 
-[project.scripts]
-frontdesk = "frontdesk:main"
-
 [build-system]
 requires = ["uv_build>=0.11.7,<0.12.0"]
 build-backend = "uv_build"
@@ -59,7 +56,7 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "PIE", "RUF100"]
 ignore = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]

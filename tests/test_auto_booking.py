@@ -11,7 +11,7 @@ from frontdesk.api.app import create_app
 from frontdesk.config import Settings, get_settings
 from frontdesk.db import models as m
 from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
-from frontdesk.engine.graph import MAX_UPCOMING_VISITS, Deps
+from frontdesk.engine.deps import MAX_UPCOMING_VISITS, Deps
 from frontdesk.engine.llm import FakeLLM
 from frontdesk.engine.service import Engine
 from frontdesk.importer.inventory import top_up_visit_slots

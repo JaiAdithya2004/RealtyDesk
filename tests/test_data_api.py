@@ -12,7 +12,7 @@ from frontdesk.api.app import create_app
 from frontdesk.config import Settings, get_settings
 from frontdesk.db import models as m
 from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
-from frontdesk.engine.graph import Deps
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import FakeLLM
 from frontdesk.engine.service import Engine
 from frontdesk.rag.embeddings import HashEmbedder
@@ -90,11 +90,11 @@ def test_disable_and_rotate_take_effect_immediately(engine, api, firm):
 @pytest.mark.parametrize(
     "kwargs",
     [
-        dict(tenant_id="Bad Id", origins=[]),
-        dict(tenant_id="a:b", origins=[]),
-        dict(tenant_id="okname", origins=["https://x.com/path"]),
-        dict(tenant_id="okname", origins=["*"]),
-        dict(tenant_id=T, origins=[]),  # already exists
+        {"tenant_id": "Bad Id", "origins": []},
+        {"tenant_id": "a:b", "origins": []},
+        {"tenant_id": "okname", "origins": ["https://x.com/path"]},
+        {"tenant_id": "okname", "origins": ["*"]},
+        {"tenant_id": T, "origins": []},  # already exists
     ],
 )
 def test_invalid_tenant_input_is_refused(engine, seeded, kwargs):

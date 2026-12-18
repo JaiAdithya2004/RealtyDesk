@@ -12,7 +12,7 @@ from frontdesk.common.timeutil import IST
 from frontdesk.config import Settings, get_settings
 from frontdesk.db import models as m
 from frontdesk.engine.checkpointer import close_checkpointer, make_checkpointer
-from frontdesk.engine.graph import Deps
+from frontdesk.engine.deps import Deps
 from frontdesk.engine.llm import FakeLLM
 from frontdesk.engine.memory import recall
 from frontdesk.engine.schemas import Critique, Slots, ToolDecision, Understanding
@@ -273,31 +273,29 @@ def test_progress_remembers_the_step_and_forgets_it():
 
 
 def test_each_model_step_reports_where_the_chat_is():
-    from frontdesk.engine.graph import _traced
     from frontdesk.engine.progress import STAGES, Progress
+    from frontdesk.engine.tracing import traced
     from frontdesk.observability import NoopTracer
 
     seen = {}
     p = Progress()
     for node, stage in STAGES.items():
-        _traced(NoopTracer(), node, lambda state: {}, p)({"thread_id": "t1"})
+        traced(NoopTracer(), node, lambda state: {}, p)({"thread_id": "t1"})
         seen[node] = p.get("t1")
         assert seen[node] == stage
-    _traced(NoopTracer(), "send", lambda state: {}, p)({"thread_id": "t1"})  # not a visible step
+    traced(NoopTracer(), "send", lambda state: {}, p)({"thread_id": "t1"})  # not a visible step
     assert p.get("t1") == STAGES["reflect"]
 
 
 def test_visit_times_reach_the_models_already_in_indian_time():
-    from frontdesk.engine.graph import _slim
+    from frontdesk.engine.model_context import slim
 
-    out = _slim(
-        {"data": [{"slot_id": 7, "starts_at": "2026-12-14T08:30:00+00:00", "stale": False}]}
-    )
+    out = slim({"data": [{"slot_id": 7, "starts_at": "2026-12-14T08:30:00+00:00", "stale": False}]})
     row = out["data"][0]
     assert row == {"slot_id": 7, "starts": "Mon 14 Dec, 2:00 PM IST"}
     # Anything that is not a time is left alone.
-    assert _slim({"starts_at": "soon"}) == {"starts_at": "soon"}
-    assert _slim({"starts_at": "2026-12-14T05:30:00"}) == {"starts": "Mon 14 Dec, 11:00 AM IST"}
+    assert slim({"starts_at": "soon"}) == {"starts_at": "soon"}
+    assert slim({"starts_at": "2026-12-14T05:30:00"}) == {"starts": "Mon 14 Dec, 11:00 AM IST"}
 
 
 # ------------------------------------------------------------------ the buyer chooses the time
@@ -359,23 +357,23 @@ def test_the_held_time_must_be_the_time_the_buyer_named(setup, engine):
 
 
 def test_clock_times_are_read_in_english_and_hinglish():
-    from frontdesk.engine.graph import _clock_times
+    from frontdesk.engine.booking_rules import clock_times
 
-    assert _clock_times("tomorrow 2 pm works") == {(14, 0)}
-    assert _clock_times("4:30 PM please") == {(16, 30)}
-    assert _clock_times("11 am") == {(11, 0)}
-    assert _clock_times("kal 2 baje") == {(2, 0), (14, 0)}
-    assert _clock_times("16:30") == {(16, 30)}
-    assert _clock_times("A-2103, floor 21, 600 sq ft, 62 lakh") == set()
+    assert clock_times("tomorrow 2 pm works") == {(14, 0)}
+    assert clock_times("4:30 PM please") == {(16, 30)}
+    assert clock_times("11 am") == {(11, 0)}
+    assert clock_times("kal 2 baje") == {(2, 0), (14, 0)}
+    assert clock_times("16:30") == {(16, 30)}
+    assert clock_times("A-2103, floor 21, 600 sq ft, 62 lakh") == set()
 
 
 def test_slots_hint_only_when_project_known_and_no_slots_yet():
-    from frontdesk.engine.graph import _slots_hint
+    from frontdesk.engine.model_context import slots_hint
 
-    assert _slots_hint({"slots": {}}) is None
+    assert slots_hint({"slots": {}}) is None
     base = {"slots": {"project_name": "Kestrel Heights"}, "intent": "unit_question"}
-    assert "find_slots" in _slots_hint(base)
-    assert _slots_hint({**base, "offered_slots": ["s1"]}) is None
-    assert _slots_hint({**base, "visit_id": "v1"}) is None
-    assert _slots_hint({**base, "tool_results": [{"tool": "find_slots"}]}) is None
-    assert _slots_hint({**base, "intent": "handoff_request"}) is None
+    assert "find_slots" in slots_hint(base)
+    assert slots_hint({**base, "offered_slots": ["s1"]}) is None
+    assert slots_hint({**base, "visit_id": "v1"}) is None
+    assert slots_hint({**base, "tool_results": [{"tool": "find_slots"}]}) is None
+    assert slots_hint({**base, "intent": "handoff_request"}) is None

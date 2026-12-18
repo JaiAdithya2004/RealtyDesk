@@ -320,8 +320,8 @@ def apply_inventory(
     new_projects: list[m.Project] = []
     for pr in parsed.projects.values():
         row = existing.get(pr.name)
-        vals = dict(city=pr.city, locality=pr.locality, rera_id=pr.rera_id,
-                    possession_date=pr.possession_date, data_source=pr.data_source, as_of=now)  # fmt: skip
+        vals = {"city": pr.city, "locality": pr.locality, "rera_id": pr.rera_id,
+                    "possession_date": pr.possession_date, "data_source": pr.data_source, "as_of": now}  # fmt: skip
         if row is None:
             row = m.Project(tenant_id=tenant_id, name=pr.name, **vals)
             db.add(row)
@@ -342,8 +342,8 @@ def apply_inventory(
         pid = existing[ur.project].id
         in_file.add((pid, ur.unit_no))
         cur = by_project.get(pid, {}).get(ur.unit_no)
-        fields = dict(bhk=ur.bhk, carpet_sqft=ur.carpet_sqft, floor=ur.floor, facing=ur.facing,
-                      price_inr=ur.price_inr, status=ur.status, data_source=ur.data_source)  # fmt: skip
+        fields = {"bhk": ur.bhk, "carpet_sqft": ur.carpet_sqft, "floor": ur.floor, "facing": ur.facing,
+                      "price_inr": ur.price_inr, "status": ur.status, "data_source": ur.data_source}  # fmt: skip
         if cur is None:
             db.add(
                 m.Unit(tenant_id=tenant_id, project_id=pid, unit_no=ur.unit_no, as_of=now, **fields)
