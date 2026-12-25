@@ -14,7 +14,6 @@
 </p>
 
 **Live demo:** https://real-estate-agent-zeta.vercel.app
-(web on Vercel, API on FastAPI Cloud, database on Supabase; free tiers, so the first request after a quiet period is slow.)
 
 ---
 
